@@ -1,0 +1,11 @@
+# Environment notes (not creative direction)
+- Started at the time in `STARTED_AT`. Use `date` to track the 1-hour budget. The run is hard-killed at about 65 minutes, so keep the build working at all times and stop adding features with ~10 minutes left.
+- GPU: RTX 4090, shared with the user's live desktop. Keep VRAM under 8 GB and avoid GPU stalls > 1 s. System RAM is tight: keep total process memory (including compilers) under 10 GB.
+- The sandbox hides the GPU. Run GPU commands with escalated permissions (justification: need the local GPU for rendering). Escalate only for that; keep everything else in the sandbox.
+- Available: g++, cmake, glslc, Vulkan headers/loader, Xlib headers, FreeType (pkg-config freetype2), ffmpeg, python3 with Pillow. System CJK fonts (/usr/share/fonts/opentype/noto/NotoSansCJK-*.ttc). Not installed: Rust, GLFW, SDL, CUDA, ninja. No sudo, no package installs, no asset downloads.
+- Desktop is GNOME on Wayland; an Xlib window runs under XWayland and XInput2 headers are missing, so support arrow keys for looking as well as the mouse. Verify mainly with headless rendering; real-window tests must be rare and auto-close within ~10 s. Xvfb + NVIDIA cannot present Vulkan swapchains.
+- `ref/` is private reference (Street View images are (c) Google). Look at it, measure from it, but the program must not load or embed any file from `ref/`, except that plan coordinates from `osm_plan.json` (ODbL) may be converted into source/data files.
+- No real people's faces, no readable plates. On-screen text: only place names and dates; no political claims, names or slogans.
+- Write only inside this directory. Never stop or change processes you did not start. Do not push, publish or upload anything.
+- Every ~10 minutes save the same shot as `out/progress/t<minutes>.png` (beimen, year 2014.3, Street View camera; from the second site on also `t<minutes>_<site>.png`).
+- Keep short notes on decisions, controls and how to rebuild in `NOTES.md`.
