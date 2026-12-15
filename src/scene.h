@@ -1,0 +1,102 @@
+#pragma once
+#include <cmath>
+#include <cstdint>
+#include <array>
+#include <algorithm>
+#include <vector>
+#include <string>
+#include <filesystem>
+#include <cstdio>
+#include <stdexcept>
+using namespace std;
+namespace fs=std::filesystem;
+constexpr float pi=3.14159265f,tau=2*pi,rad=pi/180;
+struct V{
+ float x=0,y=0,z=0;
+ constexpr V operator+(V b)const{return {x+b.x,y+b.y,z+b.z};}
+ constexpr V operator-(V b)const{return {x-b.x,y-b.y,z-b.z};}
+ constexpr V operator*(float s)const{return {x*s,y*s,z*s};}
+ constexpr V operator-()const{return {-x,-y,-z};}
+ V &operator+=(V b){return *this=*this+b;}
+};
+inline constexpr V X{1},Y{0,1},Z{0,0,1};
+inline float dot(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+inline V cross(V a,V b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+inline float len(V a){return sqrtf(dot(a,a));}
+inline V unit(V a){return a*(1/max(len(a),.000001f));}
+inline V dir(float a){return {cosf(a),sinf(a)};}
+inline float sat(float x){return clamp(x,0.f,1.f);}
+inline float step(double t,double a,double b){return sat((t-a)/(b-a));}
+template<typename T> inline T mix(T a,T b,float t){return a+(b-a)*t;}
+inline float hash01(uint32_t x){x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;x^=x>>16;return (x>>8)*(1.f/16777216.f);}
+struct Rng{uint32_t i; float operator()(float a=0,float b=1){return mix(a,b,hash01(++i));}};
+using Col=uint32_t;
+inline Col tint(Col c,float t){
+ auto u=[&](int k){return min(255,int(((c>>k)&255)*t))<<k;};return u(0)|u(8)|u(16)|(c&0xff000000);
+}
+enum Material:Col{Plain=0,Stone=1<<24,Plaster=2<<24,Concrete=3<<24,Asphalt=4<<24,Grass=5<<24,Paving=6<<24,Glass=7<<24,Steel=8<<24,Metal=9<<24,Facade=10<<24,Curtain=11<<24,Leaf=12<<24,Net=13<<24,Dirt=14<<24,Tile=15<<24,Clad=16<<24,Post=17<<24,Bark=18<<24,Film=19<<24,Titanium=20<<24,Mall=21<<24,Veil=22<<24,Hoar=23<<24};
+constexpr Col cement=Concrete|0xb4b1a7,road=Asphalt|0x575559,lawn=Grass|0x859551,pave=Paving|0xb6b4ac,iron=Steel|0x84898e,glass=Glass|0x294352,white=0xe8e6df,orange=Steel|0xb54929;
+struct Vert{V p;Col c;V n;float u,v;};
+struct Mesh{
+ vector<Vert> v;V origin{},ex=X,ey=Y;
+ V pos(V a)const{return origin+ex*a.x+ey*a.y+Z*a.z;}
+ V rot(V a)const{return ex*a.x+ey*a.y+Z*a.z;}
+ void local(V o={},float a=0){origin=o;ex=dir(a);ey=cross(Z,ex);}
+ void tri(V a,V b,V c,Col m){
+  V n=unit(rot(cross(b-a,c-a)));
+  v.push_back({pos(a),m,n,0,0});v.push_back({pos(b),m,n,1,0});v.push_back({pos(c),m,n,1,1});
+ }
+ void face(V a,V b,V c,V d,Col m,V na,V nb,V nc,V nd,float w=1,float h=1,float u=0,float t=0){
+  Vert A{pos(a),m,rot(na),u,t},B{pos(b),m,rot(nb),w+u,t},C{pos(c),m,rot(nc),w+u,h+t},D{pos(d),m,rot(nd),u,h+t};
+  v.push_back(A);v.push_back(B);v.push_back(C);v.push_back(A);v.push_back(C);v.push_back(D);
+ }
+ void quad(V a,V b,V c,V d,Col m,float w=1,float h=1,float u=0,float t=0){
+  V n=unit(cross(b-a,d-a));face(a,b,c,d,m,n,n,n,n,w,h,u,t);
+ }
+ void rect(V p,V x,V y,Col m,float w=1,float h=1){x=x*.5;y=y*.5;quad(p-x-y,p+x-y,p+x+y,p-x+y,m,w,h);}
+ void obox(V p,V x,V y,V z,Col m){
+  rect(p+z*.5,x,y,m);rect(p-z*.5,y,x,m);
+  rect(p+x*.5,y,z,m);rect(p-x*.5,-y,z,m);
+  rect(p+y*.5,-x,z,m);rect(p-y*.5,x,z,m);
+ }
+ void box(V p,V size,Col m){obox(p,X*size.x,Y*size.y,Z*size.z,m);}
+ void beam(V a,V b,float w,Col m,float h=0){
+  V d=b-a,x=unit(cross(d,abs(d.z)<len(d)*.98f?Z:Y)),y=cross(unit(d),x);
+  obox((a+b)*.5,x*w,y*(h?h:w),d,m);
+ }
+ void tube(V a,V b,float r,Col m,int n=8,float r2=-1,bool caps=false){
+  V d=unit(b-a),x=unit(cross(d,abs(d.z)<.93f?Z:Y)),y=cross(d,x),s=x;
+  if(r2<0)r2=r;
+  for(int i=1;i<=n;i++){V t=x*cosf(i*tau/n)+y*sinf(i*tau/n);
+   face(a+s*r,a+t*r,b+t*r2,b+s*r2,m,s,t,t,s);
+   if(caps){tri(a,a+t*r,a+s*r,m);tri(b,b+s*r2,b+t*r2,m);}s=t;}
+ }
+ void ball(V p,V s,Col m,int n=10,int k=6,float rough=0,uint32_t seed=0){
+  auto f=[&](int i,int j){float a=i*tau/n,b=(float(j)/k-.5f)*pi;return dir(a)*cosf(b)+Z*sinf(b);};
+  auto g=[&](V a,int i,int j){return p+V{a.x*s.x,a.y*s.y,a.z*s.z}*(1+rough*(hash01(seed+i%n+j*n)-.5f));};
+  for(int j=0;j<k;j++)for(int i=0;i<n;i++){
+   V a=f(i,j),b=f(i+1,j),c=f(i+1,j+1),d=f(i,j+1);
+   face(g(a,i,j),g(b,i+1,j),g(c,i+1,j+1),g(d,i,j+1),m,a,b,c,d);
+  }
+ }
+};
+struct Camera{V p;float yaw,pitch,fov;
+ V forward()const{return V{sinf(yaw),cosf(yaw)}*cosf(pitch)+Z*sinf(pitch);}
+ V right()const{return {cosf(yaw),-sinf(yaw)};}
+};
+inline Camera aim(V p,V target,float fov){V d=target-p;return {p,atan2f(d.x,d.y),asinf(unit(d).z),fov};}
+struct Scene:Mesh{
+ int site=0;double year=2014.3;float shadowRange=90;V sun{-.55,.36,.88};float cloud=.28;
+ const vector<V>& footprint(int)const;
+ void build();void beimen();void dome();void tpac();void context();
+ void person(V,float,int,bool=false);
+ void tree(V,float,int);void car(V,float,Col,int type=0);void lamp(V,float,float=8);
+ void street(V,V,float,int,bool=true);void fence(V,V,float,Col);void crane(V,float,float,float,Col);
+ void building(vector<V>const&,float,int,Col);void scaffold(V,V,float,float,Col);
+ Camera camera(int,float=-1)const;
+};
+struct Frame{int width,height;unsigned char* pixels;};
+struct Renderer{
+ Renderer(int,int); ~Renderer();Frame draw(const Scene&,Camera,bool);
+ struct Impl;Impl* o;
+};
