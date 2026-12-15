@@ -19,3 +19,5 @@ Render a low-resolution contact sheet of each complete timeline (about 24 evenly
 Keep a running log in `logs_r3.md`: every ~10 minutes a short entry with the time, what was wrong, what you changed, whether it worked, and the image that shows it. Include failed attempts. It will be used to document the process, so be factual.
 
 Progress shots: `out/progress/r3_t<minutes>_<site>.png` every ~10 minutes for all three sites. At the end refresh `out/final/`, `out/compare/`, `out/overview.jpg`, `out/beimen-week.jpg`, add `out/r2_vs_r3.jpg` with before/after pairs, and update NOTES.md honestly, including what is still wrong.
+
+The owner wants every aspect pushed further, not a few touch-ups: all three sites, street level and aerial, all eras, must look clearly better than round 2. If the list above is finished early, do not stop: look at the full set again, pick the next worst image and improve it until about 10 minutes before the limit.
