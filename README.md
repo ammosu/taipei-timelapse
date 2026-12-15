@@ -2,7 +2,7 @@
 
 拖動時間軸，看台北的三個地方怎麼變成今天的樣子。**畫面全部由 C++20＋Vulkan 程式即時算出來**：沒有遊戲引擎，也沒有下載任何 3D 模型或貼圖，建築、車、樹、材質都在程式碼裡生成。
 
-程式由 GPT-6.3 Astra 透過 Codex CLI 撰寫，跑了兩輪、每輪約 1 小時。人負責出題和挑毛病，資料整理、需求撰寫與驗收由 Claude Code 協助。完整流程寫在 **[docs/PROCESS.md](docs/PROCESS.md)**。
+程式由 GPT-6.3 Astra 透過 Codex CLI 撰寫，跑了三輪、每輪約 1 小時。人負責出題和挑毛病，資料整理、需求撰寫與驗收由 Claude Code 協助。完整流程寫在 **[docs/PROCESS.md](docs/PROCESS.md)**，每輪的改善、退步與失敗嘗試記在 **[docs/ROUNDS.md](docs/ROUNDS.md)**。
 
 ![三個地點的歷年畫面](docs/media/overview.jpg)
 
@@ -16,6 +16,12 @@
 施工不是整棟模型淡入淡出，而是每根鋼管、每片屋頂、每段橋面都有自己的開始和結束日期。
 
 完整影片（1080p、各 44 秒）放在 [Releases](../../releases)。
+
+## 三輪的差別
+
+同樣的日期與鏡位，由左到右是第 1、2、3 輪：
+
+![三輪並排](docs/media/rounds.jpg)
 
 ## 建置與執行
 
@@ -50,18 +56,19 @@ cmake --build build -j
 
 **有依據**：主要建築的平面尺寸來自 OpenStreetMap，重要年代有文獻或照片可查，各時期外觀對照了維基共享資源的照片和 Google 街景歷史影像。
 
-**推估的**：兩張照片之間的施工順序與速度、部分建築高度、周邊街廓的立面，還有車流與行人。招牌是刻意做成讀不出來的圖案。這是示意作品，不能當史料或工程資料引用。
+**推估的**：兩張照片之間的施工順序與速度、部分建築高度、周邊街廓的立面，還有車流與行人。招牌只用圖案、地名和「停車場」這類一般用字，不是當年的真實招牌。這是示意作品，不能當史料或工程資料引用。
 
-**已知的不足**：整體仍看得出是 3D 模型；貼近鏡頭的樹葉呈片狀；遠處樓房重複；大巨蛋與北藝中心前半段的空拍偏灰霧；大巨蛋影片後半段，鏡頭前會擋到一個屋頂尖塔。
+**已知的不足**：整體仍看得出是 3D 模型，人物與近看的植物最明顯；遠處立面會重複；部分年代的街屋與車群會整批切換；北藝中心的細節可能閃動；北門影片拆橋後段，右側有吊臂擋住一部分畫面。
 
 ## 檔案導覽
 
 | 路徑 | 內容 |
 |---|---|
-| [docs/PROCESS.md](docs/PROCESS.md) | 從找照片到兩輪製作、驗收的完整流程 |
+| [docs/PROCESS.md](docs/PROCESS.md) | 從找照片到三輪製作、驗收的完整流程 |
+| [docs/ROUNDS.md](docs/ROUNDS.md)、[docs/round3-log.md](docs/round3-log.md) | 每輪成果比較、第 3 輪 AI 自己寫的工作紀錄 |
 | [docs/SITES.md](docs/SITES.md) | 交給 AI 的地點事實表 |
 | [docs/SOURCES.md](docs/SOURCES.md) | 參考照片的出處與授權 |
-| [prompt.txt](prompt.txt)、[prompt2.txt](prompt2.txt)、[AGENTS.md](AGENTS.md) | 兩輪的需求與環境說明原文 |
+| [prompt.txt](prompt.txt)、[prompt2.txt](prompt2.txt)、[prompt3.txt](prompt3.txt)、[AGENTS.md](AGENTS.md) | 三輪的需求與環境說明原文 |
 | `src/`、`shaders/`、`data/`、`tests/`、`tools/` | 程式、著色器、平面資料、測試、輔助腳本 |
 
 ## 授權
