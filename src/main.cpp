@@ -381,7 +381,7 @@ int main(int argc,char**argv)try{
  if(w<32||h<32||w>7680||h>4320)throw runtime_error("invalid size");
  if(a.empty()){interactive(w,h,limit);return 0;}
  if(a[0]=="--test-input"){interactive(640,360,5,true);return 0;}
- if(a[0]=="--help"){puts("taipei [--size WxH] [--shot site year streetview|aerial|street out.png | --sequence site seconds fps outdir | --batch list | --ui site year camera out.png [help] | --benchmark site|all frames | --test-input] [--clean] [--ssaa]");return 0;}
+ if(a[0]=="--help"){puts("taipei [--size WxH] [--shot site year streetview|aerial|street out.png | --sequence site seconds fps outdir | --batch list | --film list | --ui site year camera out.png [help] | --benchmark site|all frames | --test-input] [--clean] [--ssaa]");return 0;}
  if(ssaa&&(w>3840||h>2160))throw runtime_error("maximum size with --ssaa is 3840x2160");
  int scale=ssaa?2:1;
  Renderer r(w*scale,h*scale);Scene scene;Caption caption;
@@ -391,9 +391,10 @@ int main(int argc,char**argv)try{
   return 0;
  }
  vector<unsigned char> resolved(ssaa?w*h*4:0);
+ Camera path{};
  auto shot=[&](string site,double y,int camera,string file,float phase=-1.f){
   auto t=Clock::now();scene.year=y;scene.site=siteId(site);scene.build(true);auto b=Clock::now();
-  Frame f=r.draw(scene,scene.camera(camera,phase),true);auto g=Clock::now();
+  Frame f=r.draw(scene,camera<0?path:scene.camera(camera,phase),true);auto g=Clock::now();
   if(ssaa){
    for(int row=0;row<h;row++){
     const auto *a=f.pixels+row*16*w,*b=a+8*w;
@@ -418,6 +419,11 @@ int main(int argc,char**argv)try{
  else if(a.size()==5&&a[0]=="--sequence"){
   int n=lround(stod(a[2])*stod(a[3]));int site=siteId(a[1]);if(n<=0)throw runtime_error("duration and fps must be positive");
   for(int i=0;i<n;i++){float u=float(i)/max(n-1,1);char name[40];snprintf(name,sizeof name,"%06d.png",i);shot(a[1],timeline(site,u),1,(fs::path(a[4])/name).string(),u);}
+ }else if(a.size()==2&&a[0]=="--film"){
+  // Scripted camera moves. Each line: site year eye(xyz) target(xyz) fov file
+  ifstream in(a[1]);if(!in)throw runtime_error(a[1]);
+  string site,file;double y;V p,q;float fov;
+  while(in>>site>>y>>p.x>>p.y>>p.z>>q.x>>q.y>>q.z>>fov>>file){path=aim(p,q,fov);shot(site,y,-1,file);}
  }else if(a.size()==2&&a[0]=="--batch"){
   ifstream in(a[1]);if(!in)throw runtime_error(a[1]);string s,c,p;double y;while(in>>s>>y>>c>>p)shot(s,y,cameraId(c),p);
  }else throw runtime_error("see --help");

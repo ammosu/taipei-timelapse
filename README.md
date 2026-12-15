@@ -4,6 +4,8 @@
 
 程式由 GPT-6.3 Astra 透過 Codex CLI 撰寫，跑了三輪、每輪約 1 小時。人負責出題和挑毛病，資料整理、需求撰寫與驗收由 Claude Code 協助。完整流程寫在 **[docs/PROCESS.md](docs/PROCESS.md)**，每輪的改善、退步與失敗嘗試記在 **[docs/ROUNDS.md](docs/ROUNDS.md)**。
 
+**[▶ 直接在瀏覽器看](https://ammosu.github.io/taipei-timelapse/)**：拖時間軸就能看，手機也可以。這是預先算好的固定視角，想自由飛行請自己編譯。
+
 ![三個地點的歷年畫面](docs/media/overview.jpg)
 
 ## 三個地點

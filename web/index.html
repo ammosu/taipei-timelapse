@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>台北時光機</title>
+<meta name="description" content="拖動時間軸，看北門、大巨蛋、北藝中心從無到有。畫面全部由 C++／Vulkan 程式算出來。">
+<meta property="og:title" content="台北時光機">
+<meta property="og:description" content="拖動時間軸，看北門、大巨蛋、北藝中心從無到有。">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ammosu.github.io/taipei-timelapse/">
+<meta property="og:image" content="https://ammosu.github.io/taipei-timelapse/cover.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0c1921">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%230c1921'/><path d='M4 14q12-2 12-8 0 6 12 8l-3 2H7z' fill='%23e7b36a'/><path d='M8 18h16v9h-5v-4a3 3 0 0 0-6 0v4H8z' fill='%23c8463a'/></svg>">
+<style>
+:root{--bg:#0c1921;--panel:rgba(12,25,33,.82);--accent:#e7b36a;--hint:#ffcf8f;--ink:#fff}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--bg);color:var(--ink);font:500 16px/1.5 "Noto Sans TC","Noto Sans CJK TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;overflow:hidden}
+button,a{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer;min-height:44px;padding:0 16px;touch-action:manipulation}
+:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#app{height:100dvh;position:relative;display:flex;flex-direction:column}
+canvas{display:block;width:100%;height:100%;object-fit:cover;position:absolute;inset:0}
+.bar{position:absolute;z-index:2;display:flex;gap:12px}
+.top{top:max(20px,env(safe-area-inset-top));left:24px;right:24px;justify-content:space-between}
+.group{display:flex;background:var(--panel)}
+.group button[aria-pressed=true]{background:var(--accent);color:#14212a}
+.group button:hover:not([aria-pressed=true]){background:rgba(255,255,255,.16)}
+.bottom{left:24px;right:24px;bottom:max(16px,env(safe-area-inset-bottom));flex-direction:column;gap:8px}
+.row{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+#cap{background:var(--panel);border-left:4px solid var(--accent);padding:8px 18px 10px;min-width:15em}
+#stage{font-size:15px;color:var(--hint)}
+#date{font-size:26px;line-height:1.3;font-variant-numeric:tabular-nums;white-space:nowrap}
+#play{min-width:104px}
+svg{width:18px;height:18px;vertical-align:-3px;fill:currentColor}
+#track{position:relative;height:44px;cursor:pointer;touch-action:none;outline-offset:2px}
+#track i{position:absolute;display:block;pointer-events:none}
+#rail{left:0;right:0;top:20px;height:4px;background:rgba(255,255,255,.75);box-shadow:0 0 0 2px rgba(15,25,34,.5)}
+#fill{left:0;top:20px;height:4px;background:#f6ae50}
+#knob{top:10px;width:10px;height:24px;margin-left:-5px;background:#ffbf68;box-shadow:0 0 0 2px rgba(15,25,34,.6)}
+.tick{top:14px;width:2px;height:16px;background:#fff}
+#load{position:absolute;top:0;left:0;height:3px;background:var(--accent);z-index:3;transition:opacity .4s}
+dialog{margin:auto;border:0;border-top:4px solid var(--accent);background:#0c1921;color:#fff;padding:26px 28px;max-width:min(30em,92vw)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+dialog h1{font-size:22px;margin-bottom:10px}dialog p{margin:0 0 12px;color:#dfe6ea}dialog a{color:var(--hint)}
+dialog button{background:var(--accent);color:#14212a;margin-top:6px}
+@media (max-width:760px),(orientation:portrait){
+ canvas{position:relative;flex:0 1 92vw;min-height:0;margin:auto 0}
+ .top{position:static;order:-1;padding:max(8px,env(safe-area-inset-top)) 8px 8px;gap:6px;flex-wrap:wrap}
+ .bottom{position:static;padding:8px 14px max(10px,env(safe-area-inset-bottom))}
+ button{padding:0 12px}#cap{flex:1;min-width:0;background:none;padding:0 0 0 12px}#date{font-size:22px}
+ .home{display:none}
+}
+</style>
+</head>
+<body>
+<div id="app">
+ <div id="load"></div>
+ <canvas id="c" width="1280" height="720" role="img"></canvas>
+ <div class="bar top">
+  <div class="group" id="sites" role="group" aria-label="地點"></div>
+  <div style="display:flex;gap:8px">
+   <div class="group" id="views" role="group" aria-label="視角"></div>
+   <div class="group"><button id="info" aria-label="關於">ⓘ</button></div>
+  </div>
+ </div>
+ <div class="bar bottom">
+  <div class="row">
+   <div id="cap"><div id="stage"></div><div id="date"></div></div>
+   <div class="group">
+    <button id="home" class="home" aria-label="回到開頭"><svg viewBox="0 0 18 18"><path d="M2 2h2v14H2zM16 2v14L5 9z"/></svg></button>
+    <button id="play"></button>
+   </div>
+  </div>
+  <div id="track" role="slider" tabindex="0" aria-label="時間軸" aria-valuemin="0" aria-valuemax="240"><i id="rail"></i><i id="fill"></i><span id="ticks"></span><i id="knob"></i></div>
+ </div>
+</div>
+<dialog id="about">
+ <h1>台北時光機</h1>
+ <p>畫面全部由 GPT-6.3 Astra 寫的 C++／Vulkan 程式算出來，沒有使用生圖模型或現成的 3D 模型。</p>
+ <p>主要年代與建築尺寸有資料可查；照片之間的施工順序、速度和周邊街景是推估的，不能當史料引用。</p>
+ <p>下載原始程式可以自由飛行：<a href="https://github.com/ammosu/taipei-timelapse">GitHub</a><br>平面資料 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></p>
+ <form method="dialog"><button>關閉</button></form>
+</dialog>
+<script>
+const N=241,$=i=>document.getElementById(i);
+const SITES={
+ beimen:{name:'北門',stops:[[0,1895],[.08,1901],[.155,1905],[.235,1934],[.30,1976],[.4,1978],[.5,2009],[.56,2015.99],[.60,2016+37/366],[.79,2016+44/366],[.83,2016.5],[.91,2017.62],[.98,2024.9],[1,2025.2]],
+  stages:[[1895,'城牆還在'],[1901,'城牆陸續拆除'],[1905,'獨立的城門'],[1976,'興建高架橋'],[1978,'高架橋緊貼城門'],[2016+37/366,'七天拆橋'],[2016+44/366,'城門重見天日'],[2017.59,'北門廣場完工'],[2024.92,'城門整修']]},
+ dome:{name:'大巨蛋',stops:[[0,2009.8],[.12,2012.29],[.41,2015.4],[.485,2017.42],[.69,2019.94],[.96,2023.92],[1,2024.4]],
+  stages:[[2009,'空地'],[2012.29,'動工'],[2013.6,'鋼構成形'],[2015.4,'停工'],[2017.42,'鋪設屋頂'],[2019.94,'外牆與商場施工'],[2023.8,'完工'],[2023.92,'啟用']]},
+ tpac:{name:'北藝中心',stops:[[0,2009.25],[.14,2012.1],[.4,2014.85],[.55,2016.92],[.61,2017.6],[.82,2019.7],[1,2022.65]],
+  stages:[[2009,'舊市場'],[2011.5,'拆除與整地'],[2012.12,'動工'],[2013.3,'鋼骨與球體骨架'],[2015,'搭鷹架、裝外牆'],[2016.88,'停工'],[2017.6,'復工'],[2021,'完工'],[2022.2,'啟用']]}};
+const VIEWS={aerial:'空拍',street:'地面'};
+const ICON={play:'<svg viewBox="0 0 18 18"><path d="M3 1l13 8-13 8z"/></svg> 播放',pause:'<svg viewBox="0 0 18 18"><path d="M3 2h4v14H3zM11 2h4v14h-4z"/></svg> 暫停'};
+let site='beimen',view='aerial',pos=0,playing=false,last=0,gen=0;
+const cache={},ctx=$('c').getContext('2d');
+const small=matchMedia('(max-width:760px)').matches||navigator.connection?.saveData,STEP=small?2:1;
+const set=()=>cache[site+'-'+view]??=new Array(N);
+const year=t=>{const a=SITES[site].stops;for(let i=1;i<a.length;i++)if(t<=a[i][0]||i==a.length-1){const[p,y]=a[i-1],[q,z]=a[i];return y+(z-y)*Math.min(1,Math.max(0,(t-p)/(q-p)))}};
+const at=y=>{const a=SITES[site].stops;for(let i=1;i<a.length;i++)if(y<=a[i][1]){const[p,u]=a[i-1],[q,v]=a[i];return Math.max(0,p+(q-p)*(y-u)/(v-u))}return 1};
+function label(y){const Y=Math.floor(y),a=Date.UTC(Y,0,1),b=Date.UTC(Y+1,0,1),d=new Date(a+Math.floor((y-Y)*(b-a)/864e5+1e-6)*864e5);
+ return `${Y} 年 ${String(d.getUTCMonth()+1).padStart(2,'0')} 月 ${String(d.getUTCDate()).padStart(2,'0')} 日`}
+function nearest(i){const s=set();for(let k=0;k<N;k++){if(s[i-k]?.ok)return s[i-k];if(s[i+k]?.ok)return s[i+k]}}
+function draw(){
+ const i=Math.round(pos*(N-1)),im=nearest(i),y=year(i/(N-1)),st=SITES[site].stages.findLast(s=>y>=s[0]-1e-4)??SITES[site].stages[0];
+ if(im)ctx.drawImage(im,0,0,1280,720);
+ $('date').textContent=label(y);$('stage').textContent=SITES[site].name+'　'+st[1];
+ $('fill').style.width=$('knob').style.left=pos*100+'%';
+ $('track').setAttribute('aria-valuenow',i);$('track').setAttribute('aria-valuetext',label(y)+' '+st[1]);
+ $('c').setAttribute('aria-label',SITES[site].name+VIEWS[view]+'，'+label(y)+'，'+st[1]);
+}
+// 先載入稀疏的畫面，立刻可以拖；再由粗到細補齊
+async function load(){
+ const g=++gen,s=set(),key=site+'-'+view,order=[];
+ const add=i=>{if(i>=0&&i<N&&!order.includes(i))order.push(i)};
+ add(Math.round(pos*(N-1)));for(const k of[24,8,4,2,1])if(k>=STEP)for(let i=0;i<N;i+=k)add(i);
+ let done=0,next=0;$('load').style.opacity=1;
+ const one=async()=>{while(next<order.length&&g==gen){const i=order[next++];
+  if(!s[i]?.ok){const im=s[i]=new Image();im.src=`f/${key}-${String(i).padStart(3,'0')}.webp`;
+   try{await im.decode();im.ok=true;if(g==gen&&Math.abs(i-pos*(N-1))<25)draw()}catch{s[i]=undefined}}
+  if(g==gen){$('load').style.width=++done/order.length*100+'%'}}};
+ await Promise.all(Array.from({length:6},one));if(g==gen)$('load').style.opacity=0;
+}
+function play(v){playing=v;$('play').innerHTML=v?ICON.pause:ICON.play;if(v){if(pos>=1)pos=0;last=performance.now();requestAnimationFrame(tick)}}
+function tick(now){if(!playing)return;pos=Math.min(1,pos+(now-last)/30000);last=now;draw();pos>=1?play(false):requestAnimationFrame(tick)}
+function seek(p){play(false);pos=Math.min(1,Math.max(0,p));draw()}
+function ui(){
+ document.querySelectorAll('[data-s]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s==site));
+ document.querySelectorAll('[data-v]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v==view));
+ $('ticks').innerHTML=SITES[site].stages.map(s=>`<i class="tick" style="left:${at(s[0])*100}%"></i>`).join('');
+}
+function choose(s,v){const keep=s==site;site=s;view=v;if(!keep)pos=0;ui();draw();load();history.replaceState(null,'',`#${site}-${view}`)}
+for(const[k,s]of Object.entries(SITES)){const b=document.createElement('button');b.textContent=s.name;b.dataset.s=k;b.onclick=()=>choose(k,view);$('sites').append(b)}
+for(const[k,n]of Object.entries(VIEWS)){const b=document.createElement('button');b.textContent=n;b.dataset.v=k;b.onclick=()=>choose(site,k);$('views').append(b)}
+$('play').onclick=()=>play(!playing);$('home').onclick=()=>seek(0);$('info').onclick=()=>$('about').showModal();
+const tr=$('track'),drag=e=>{const r=tr.getBoundingClientRect();seek((e.clientX-r.left)/r.width)};
+tr.onpointerdown=e=>{tr.setPointerCapture(e.pointerId);drag(e)};tr.onpointermove=e=>{if(tr.hasPointerCapture(e.pointerId))drag(e)};
+addEventListener('keydown',e=>{if($('about').open||e.ctrlKey||e.metaKey||e.altKey)return;const k=e.key,ks=Object.keys(SITES);
+ if(k==' '&&e.target.tagName!='BUTTON'){e.preventDefault();play(!playing)}
+ else if(k=='ArrowLeft'||k==',')seek(pos-1/(N-1));else if(k=='ArrowRight'||k=='.')seek(pos+1/(N-1));
+ else if(k=='Home')seek(0);else if(k=='End')seek(1);
+ else if('123'.includes(k))choose(ks[k-1],view);else if(k=='c'||k=='C')choose(site,view=='aerial'?'street':'aerial')});
+const h=location.hash.slice(1).split('-');if(SITES[h[0]])site=h[0];if(VIEWS[h[1]])view=h[1];
+play(false);ui();draw();load();
+</script>
+</body>
+</html>
