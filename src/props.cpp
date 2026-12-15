@@ -1,197 +1,527 @@
 #include "scene.h"
 
 void Scene::car(V p,float angle,Col paint,int type){
+ if(year<1930)return;
+ uint32_t seed=uint32_t(int(p.x*181)+int(p.y*1453))+41521u*(site+1);
  V a=dir(angle),b=cross(Z,a);
+ // Keep known foreground vehicles. Background traffic turns over by period.
+ uint32_t era=year<1978?0:year<1998?1:year<2011?2:year<2013.5?3:
+   year<2014.9?4:year<2016.1?5:year<2017.7?6:year<2019.2?7:year<2021.1?8:9;
+ seed+=era*24161u;
+ bool far=len(pos(p)-camera(0).p)>32;
+ if(far && type==0 && year>=1978){
+  const Col colors[]={0x21262f,0x8b9197,0x333d45,0x922e2a,0xd9d4cb,0xb5b8b4,0xf3b123,0x294259,0xdfdeda,0x171b24,0xefefed};
+  paint=colors[seed%11];p+=a*(hash01(seed)*3.12f-1.56f);
+  if((seed%31)==2&&year>=1995)type=2;
+ }
+ if(!site&&p.z>7)p.z-=.028f;
+ // Soft contact beneath the chassis, independent of the sun.
+ if(year>=1977&&p.z<9.1){
+  float l=type==1?11.51f:type==2?1.93f:5.33f;
+  float w=type==1?3.02f:type==2?.847f:2.35f;
+  rect(p+Z*.006,a*l,b*w,(30u<<24)|(road&0xffffff));
+ }
  auto P=[&](float x,float y,float z){return p+a*x+b*y+Z*z;};
  auto B=[&](float x,float y,float z,float l,float w,float h,Col c){obox(P(x,y,z),a*l,b*w,Z*h,c);};
  auto wheel=[&](float x,float y,float r){
   float s=y>0?1:-1;
   tube(P(x,y-.156f*s,r),P(x,y+.043f*s,r),r,0x202126,14,-1,true);
-  tube(P(x,y+.046f*s,r),P(x,y+.058f*s,r),r*.61f,iron,12,-1,true);
-  tube(P(x,y+.06f*s,r),P(x,y+.074f*s,r),r*.26f,0x414145,7,-1,true);
+  tube(P(x,y+.046f*s,r),P(x,y+.058f*s,r),r*.639f,0x3f4144,14,-1,true);
+  if(len(pos(p)-camera(0).p)<39&&type!=2){
+   float side=y+.06f*s;
+   for(int k=0;k<16;k++){
+    auto pt=[&](float R,int i){return P(x+R*cosf(tau*i/16),side,r+R*sinf(tau*i/16));};
+    quad(pt(.584*r,k),pt(.651*r,k),pt(.651*r,k+1),pt(.584*r,k+1),Metal|0x8f9395);
+   }
+  }
+  tube(P(x,y+.06f*s,r),P(x,y+.074f*s,r),r*.24f,Metal|0x929294,9,-1,true);
  };
  constexpr Col dark=0x181b20;
+ if(year<1977){
+  // Rounded mudguards, high radiator, steel bumpers and separate running boards.
+  bool saloon=year>=1956.8&&seed%3!=0;
+  float tire=saloon?.325f:.363f;
+  Col body=(29u<<24)|(saloon?(seed%2?0x6a7d77:0x7b5243):0x282c2c);
+  Col plating=Metal|0xaba69d;
+  B(0,0,.435,4.397,1.489,.323,body);
+  B(-.482,0,.826,2.781,1.604,.658,body);
+  B(1.32,0,.835,1.482,1.142,.677,body);
+  B(-.494,0,1.333,2.53,1.427,.659,Glass|0x242628);
+  B(-.536,0,1.657,2.604,1.47,.121,body);
+  B(2.079,0,.843,.092,.977,.634,dark);
+  for(int j=-7;j<=7;j++)B(2.139,j*.057,.828,.024,.023,.563,plating);
+  for(float s:{-1.f,1.f}){
+   B(.0,s*.814,.363,2.86,.234,.096,dark);
+   B(-.521,s*.737,1.347,.109,.067,.599,body);
+   B(-1.66,s*.737,1.347,.182,.067,.599,body);
+   B(.729,s*.737,1.347,.112,.067,.599,body);
+   B(-.41,s*.774,1.108,2.55,.055,.047,plating);
+   for(float x:{-1.379f,1.333f}){
+    wheel(x,s*.821,tire);
+    for(int j=0;j<12;j++){
+     auto arc=[&](int k){return P(x+.509f*cosf(k*pi/12),s*.822,tire+.486f*sinf(k*pi/12));};
+     auto off=b*.167f;
+     quad(arc(j)+off,arc(j)-off,arc(j+1)-off,arc(j+1)+off,body);
+    }
+   }
+   tube(P(1.854,s*.654,.895),P(2.13,s*.654,.895),.154,plating,10,.143,true);
+   tube(P(2.13,s*.654,.895),P(2.142,s*.654,.895),.118,0xf4e6c6,10,-1,true);
+   B(2.227*s,0,.407,.115,1.891,.136,plating);
+  }
+  return;
+ }
  if(type==1){
-  B(0,0,1.69,10.84,2.5,2.67,white);
-  B(0,0,.88,10.9,2.54,.63,paint);
-  B(0,0,2.07,10.96,2.556,1.51,0x13202c);
-  B(-.84,0,3.153,5.48,1.8,.25,cement);
-  for(int s:{-1,1}){
-   for(int i=0;i<8;i++){
-    float x=-4.51f+1.305f*i;
-    B(x,s*1.287,2.1,1.248,.03,1.29,Glass|0x152730);
-    B(x,s*1.299,2.264,1.26,.032,.037,0x273234);
+  // Low-floor city bus, rolled roof shoulders, inset engine cover, glazed doors.
+  Col whiteShell=(29u<<24)|0xe1e0d9;
+  Col stripe=(29u<<24)|(paint&0xffffff);
+  auto ring=[&](int i,float s,float z,float in){
+   float x=i<5?5.28f-in:-5.27f+in;
+   float y=1.262f-in;
+   int k=i<5?i:9-i;
+   float a=k==0?0:k==1?.942:k==2?1.142:k==3?1.219:1.262;
+   float q=k<2?0:k==2?.042:k==3?.11:.25;
+   float lean=i<5?max(0.f,z-1.151f)*.151f:0;
+   return P(x+(i<5?-q-lean:q),s*y*(a/1.262f),z);
+  };
+  float z[]={.285,.36,.485,1.156,1.332,2.615,2.86,2.962,3.023,3.067};
+  float inset[]={.12,.039,0,0,.018,.01,.023,.049,.127,.213};
+  Col body[]={dark,whiteShell,stripe,whiteShell,(43u<<24)|0x1a2428,0x22232b,whiteShell,whiteShell,whiteShell};
+  for(float s:{1.f,-1.f})for(int i=0;i<9;i++)for(int j=0;j<9;j++){
+   auto point=[&](int a,int b){return ring(a,s,z[b],inset[b]);};
+   Col c=body[j];
+   if(i>4&&j==4)c=whiteShell;
+   if(i!=4&&j==4&&i<=2)c=Glass|0x192425;
+   if((i==3||i==5)&&j>=4&&j<=5)c=whiteShell;
+   if(i==4&&j<=3)c=0x243348;
+   quad(point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1),c);
+  }
+  B(-.089,0,3.052,9.73,2.12,.057,whiteShell);
+  B(-.84,0,3.159,5.48,1.8,.185,Concrete|0xaaa9a1);
+  B(0,0,.276,9.822,2.362,.102,0x15161b);
+  for(int k=0;k<7;k++)B(-2.44+k*.52,0,3.245,.098,1.66,.046,iron);
+  for(float s:{-1.f,1.f}){
+   for(int i=0;i<9;i++){
+    float x=-4.91f+1.218f*i;
+    B(x,s*1.255,2.064,.08,.036,1.648,dark);
+    B(x+.609f,s*1.26,2.296,1.218,.024,.029,0x27292a);
+    B(x+.609f,s*1.257,2.671,1.21,.028,.053,0x374043);
+    B(x+.609f,s*1.266,1.329,1.217,.031,.065,0x16191e);
    }
-   for(int i=0;i<3;i++)B(5.462*s,0,1.52f+i*.094, .11,1.5,.04,dark);
-   for(float k:{-1.f,1.f}){
-    B(s*5.47,k*1.04,.905,.14,.286,.66,dark);B(s*5.56,k*1.04,1.04,.062,.23,.26,s<0?0xa52b20:0xffebbc);
-    B(s*5.56,k*1.04,.76,.062,.23,.18,0xe78e32);
+   B(-.087,s*1.273,1.21,9.84,.033,.118,whiteShell);
+   B(.013,s*1.29,.793,5.65,.022,.723,0x344d64);
+   for(int j=0;j<8;j++){
+    Col ad[]={0x583859,0x6d6684,0x55889e,0xb6baa8,0xb77146,0x714547,0x957872,0x546f8a};
+    B(-2.397+j*.68,s*1.313,.787,.657,.024,.615,ad[j]);
+    float cx=-2.397f+j*.68f;
+    tube(P(cx,1.326*s,.917),P(cx,1.342*s,.917),.135,tint(ad[(j+3)%8],1.24),12,-1,true);
+    B(cx,s*1.347,.917,.243,.009,.039,0xddd3b3);
+    for(int k=0;k<4;k++){
+     B(-2.412+j*.68,s*1.331,.573+k*.063,.26+.263*hash01(j+25*k),.012,.022,0xc1bfb0);
+    }
    }
-   B(s*5.46,0,.47,.12,2.5,.21,white);
+   B(s*5.256,0,.408,.077,2.165,.181,whiteShell);
    if(s<0){
-    B(-5.537,0,2.83,.044,2.16,.23,paint);
-    B(-5.571,0,1.315,.026,2.36,.109,white);
-    B(-5.577,0,.847,.026,1.46,.376,white);
-    for(int k=0;k<6;k++)B(-5.596,0,.738+k*.049,.018,1.12,.021,0x555357);
-    B(-5.612,0,2.71,.018,1.32,.21,0x23232b);
-    B(-5.615,0,2.652,.034,.88,.031,0xc9945f);
-    for(int j=0;j<23;j++)if(j%7)B(-5.627,-.55f+j*.049f,2.73,.022,.031,.051,0xe5ab56);
-    B(-5.56,0,1.184,.065,1.83,.211,paint);
-    B(-5.61,0,1.196,.041,.438,.156,0xb8b8af);
-    for(float w:{-.89f,.89f})B(-5.519,w,2.412,.13,.091,.886,white);
+    B(-5.263,0,1.714,.041,2.149,.807,stripe);
+    B(-5.29,0,2.472,.041,1.987,.684,Glass|0x151c21);
+    B(-5.319,0,2.619,.044,1.564,.338,0x15141a);
+    for(int j=0;j<28;j++)for(int k=0;k<4;k++)if(hash01(222*j+k)>.327)
+     B(-5.345,-.668+j*.049,2.516+k*.055,.014,.026,.023,k==0?0xb62917:0xff9233);
+    B(-5.284,0,1.179,.035,1.756,.847,whiteShell);
+    for(float side:{-1.f,1.f}){
+     B(-5.315,side*.585,.956,.034,.433,.53,0x373939);
+     for(int j=0;j<7;j++)B(-5.341,side*.585,.756+j*.065,.015,.438,.023,0xaaaaa6);
+    }
+    B(-5.347,0,1.268,.041,.494,.177,0xb4aba2);
+    B(-5.31,0,.647,.037,.992,.123,whiteShell);
+    for(float side:{-1.f,1.f}){
+     B(-5.292,side*.953,1.748,.044,.073,.679,0x393d41);
+     B(-5.298,side*.868,1.736,.035,.022,.57,whiteShell);
+     B(-5.297,side*.733,1.902,.03,.168,.049,0xffc25c);
+     B(-5.307,side*.839,1.116,.026,.027,.892,0x575b58);
+     B(-5.327,side*.545,.355,.037,.43,.042,0x8c1e17);
+     B(-5.312,side*.524,1.443,.033,.193,.042,0x62615b);
+     for(int k=0;k<7;k++)B(-4.41,side*1.281,.648+k*.056,.829,.037,.033,0x3c4547);
+    }
+    B(-5.303,0,2.047,.021,1.973,.059,0xd9d8d3);
+    B(-5.301,0,1.643,.024,1.754,.031,0x953e22);
+    B(-5.329,0,1.437,.016,.239,.046,Metal|0x4c5457);
+    B(-5.33,0,.534,.021,1.694,.036,0x554e4b);
+    B(-5.328,0,.769,.047,.391,.143,0x55585a);
+    for(int k=0;k<5;k++)B(-5.362,0,.725+k*.024,.021,.293,.007,0x26282b);
+    for(float x:{.662f,4.28f}){
+     B(x,s*1.314,1.513,1.176,.034,2.35,dark);
+     for(float j:{-1.f,1.f})B(x+.283*j,s*1.355,1.527,.48,.028,2.06,Glass|0x232d31);
+    }
+   }else{
+    B(5.036,0,2.623,.04,1.915,.278,0x1b2125);
+    for(int j=0;j<24;j++)if(hash01(j)>.236)B(5.072,-.691+j*.06,2.61,.022,.038,.087,0xee9342);
+    for(int i=0;i<4;i++)B(5.292,0,.707+i*.089,.022,1.41,.032,0x26292b);
+    for(float j:{-1.f,1.f}){
+     beam(P(5.271,j*.814,1.39),P(5.181,j*.113,1.88),.038,dark);
+     beam(P(5.18,j*.462,1.69),P(5.258,j*.019,1.495),.024,dark);
+    }
    }
-   B(s*5.49,0,2.619,.08,1.7,.285,0x19191d);
-   B(s*5.49,0,2.02,.077,2.37,.83,Glass|0x1a2c37);
-   B(.2,s*1.321,.98,6.16,.04,.83,0x24475c);
-   B(1.71,s*1.345,.94,2.1,.023,.59,0x86505d);
-   B(-1.43,s*1.345,.94,2.15,.023,.59,0x98927b);
-   B(4.54,s*1.33,1.48,1.08,.055,2.43,dark);B(4.54,s*1.37,1.57,.86,.043,1.95,glass);
-   B(5.4,s*1.545,2.12,.19,.14,.44,dark);beam(P(5.23,s*1.2,2.66),P(5.4,s*1.545,2.28),.051,dark);
-   for(float x:{-3.3f,3.32f})wheel(x,1.26f*s,.51);
+   for(float k:{-1.f,1.f}){
+    B(s*5.268,k*1.028,.871,.083,.219,s<0?.717:.482,dark);
+    for(int j=0;j<3;j++)B(s*5.317,k*1.029,.697+.172*j,.036,.162,.135,j==1?0xe98e32:s<0?0xac201b:0xffedcf);
+   }
+   B(5.19,s*1.473,2.112,.136,.173,.385,dark);
+   beam(P(4.782,s*1.232,2.632),P(5.168,s*1.46,2.365),.051,dark);
+   for(float x:{-3.271f,3.038f}){
+    for(int k=0;k<15;k++){
+     auto arc=[&](int j){return P(x+.605f*cosf(pi*j/15),s*1.31,.502f+.605f*sinf(pi*j/15));};
+     tri(P(x,s*1.303,.377),arc(k),arc(k+1),dark);
+     beam(arc(k),arc(k+1),.052,whiteShell);
+    }
+    wheel(x,1.312f*s,.512);
+    tube(P(x,s*1.38,.51),P(x,s*1.396,.51),.271,Steel|0x8e9192,16,-1,true);
+    for(int j=0;j<9;j++){
+     float r=.187f,t=tau*j/9;
+     V p=P(x+r*cosf(t),s*1.401,.51+r*sinf(t));
+     tube(p,p+b*(s*.015),.036,0x222326,7,-1,true);
+    }
+   }
   }
   return;
  }
  if(type==2){
-  for(int s:{-1,1})wheel(s*.61,0,.262);
-  B(-.26,0,.488,.94,.51,.38,paint);B(-.26,0,.712,.88,.44,.136,dark);
-  B(-.751,0,.598,.107,.358,.114,0xbd2f1c);B(-.748,0,.387,.068,.273,.167,0xbeb9ac);
-  beam(P(.62,0,.22),P(.505,0,.98),.25,paint,.37);
-  B(.512,0,.969,.24,.695,.082,dark);B(.61,0,1,.14,.297,.176,0xeedabb);
-  Col jacket=hash01(int(p.x*53))<.42?0x818596:0x2d3c4d;
-  ball(P(-.12,0,1.058),{.224,.25,.456},jacket,10,6);
-  B(-.351,0,1.086,.123,.33,.383,0x1a2031);
-  ball(P(-.045,0,1.613),{.18,.163,.198},hash01(int(p.x*164))<.6?Steel|0xc4c9d0:Steel|0x353139,12,7);
-  ball(P(.046,0,1.578),{.132,.159,.112},Glass|0x19242a,9,5);
+  Col shell=(29u<<24)|(paint&0xffffff);
+  Col cloth[]={0x303947,0x84767b,0x5b5975,0x354954,0x893431,0xdbcab4,0x999a97,0x20212b};
+  Col jacket=cloth[seed%8],helmet=(29u<<24)|(seed%3==0?0x232733:seed%3==1?0xd9d9d2:0x475468);
+  auto pod=[&](V center,V size,Col c){
+   V old=origin,xx=ex,yy=ey;
+   origin=pos(center);ex=xx*a.x+yy*a.y;ey=cross(Z,ex);
+   ball({},size,c,11,6);
+   origin=old;ex=xx;ey=yy;
+  };
   for(float s:{-1.f,1.f}){
-   tube(P(-.11,s*.21,1.27),P(.13,s*.275,1.07),.087,jacket,7);
-   tube(P(.13,s*.275,1.07),P(.48,s*.26,.96),.073,jacket,7);
-   tube(P(.53,s*.29,1),P(.488,s*.396,1.194),.012,dark,5);
-   ball(P(.49,s*.395,1.19),{.029,.082,.052},dark,7,4);
-   tube(P(-.21,s*.172,.79),P(.22,s*.226,.58),.092,dark,6);
-   tube(P(.22,s*.226,.58),P(.105,s*.237,.23),.075,dark,6);
+   tube(P(s*.613,-.065,.252),P(s*.613,.065,.252),.252,dark,16,-1,true);
+   tube(P(s*.613,-.069,.252),P(s*.613,.069,.252),.163,iron,13,-1,true);
+   tube(P(s*.613,-.078,.252),P(s*.613,.078,.252),.111,0x464646,11,-1,true);
+   tube(P(.616,s*.089,.26),P(.459,s*.089,.782),.032,iron,6);
+  }
+  pod(P(-.316,0,.541),{.512,.251,.228},shell);
+  pod(P(-.268,0,.731),{.471,.242,.103},dark);
+  pod(P(-.484,0,.346),{.362,.167,.122},0x444447);
+  B(-.789,0,.598,.086,.314,.113,0xb82916);
+  B(-.792,0,.415,.046,.262,.148,0xbeb9ac);
+  B(.116,0,.228,.611,.361,.091,dark);
+  pod(P(.416,0,.58),{.175,.249,.391},shell);
+  pod(P(.618,0,.459),{.249,.106,.079},shell);
+  pod(P(.511,0,.977),{.181,.258,.139},shell);
+  pod(P(.658,0,.984),{.058,.156,.082},0xf9eed6);
+  tube(P(.433,-.359,.963),P(.433,.359,.963),.032,dark,8);
+  pod(P(-.111,0,1.132),{.196,.238,.386},jacket);
+  tube(P(-.101,0,1.215),P(-.037,0,1.524),.124,jacket,9,.097);
+  if(seed%3==2)pod(P(-.26,0,1.124),{.121,.215,.271},0x253038);
+  pod(P(-.016,0,1.644),{.178,.163,.192},helmet);
+  pod(P(.057,0,1.594),{.137,.158,.109},Glass|0x232632);
+  for(float s:{-1.f,1.f}){
+   tube(P(-.09,s*.188,1.33),P(.132,s*.281,1.088),.085,jacket,7,.072);
+   tube(P(.13,s*.281,1.088),P(.438,s*.29,.966),.074,jacket,7,.051);
+   pod(P(.439,s*.287,.964),{.066,.054,.049},dark);
+   tube(P(.497,s*.255,1),P(.461,s*.395,1.211),.011,dark,5);
+   pod(P(.461,s*.395,1.211),{.032,.083,.055},dark);
+   tube(P(-.186,s*.166,.837),P(.209,s*.201,.591),.111,dark,7,.089);
+   tube(P(.209,s*.201,.6),P(.104,s*.184,.278),.084,dark,7,.057);
+   pod(P(.169,s*.187,.282),{.139,.069,.054},0x30302f);
+   B(.571,s*.174,.759,.055,.055,.138,0xff9831);
   }
   return;
  }
- const bool detail=len(pos(p)-camera(0).p)<78;
+ // Cross sections from rocker to roof, sampled around the corners of each
+ // panel.  Body shell, pillars, windscreen and side glass share their edges.
+ bool detail=len(pos(p)-camera(0).p)<87;
  bool taxi=(paint&0xffffff)==0xf4ac22;
- paint=(paint&0xffffff)|Steel;
- const Col trim=Steel|0x272827,chrome=Steel|0xa9b2bb;
- bool wagon=!taxi&&hash01(int(p.x*15+p.y*3))<.28f;
- // Sections follow the fenders, shoulder, window sill and the edge of the roof.
- struct Ring{float z,x,r,w;};
- Ring section[]={{.185,2.056,-2.082,.812},{.34,2.21,-2.23,.91},{.68,2.22,-2.2,.947},
-  {.817,2.103,-2.16,.922},{.929,1.339,-1.721,.88},{1.419,.49,-.975,.757},{1.49,.324,-.814,.68}};
- if(wagon){
-  section[4].r=-2.16;section[5]={1.563,.382,-1.886,.794};section[6]={1.609,.31,-1.754,.714};
- }
- auto point=[&](int j,int i){
-  auto [z,x,r,w]=section[j];int k=i%4;bool rear=i>=2&&i<6;
-  float y=(i==0||i==3||i==4||i==7)?.76f*w:w;
-  return P((rear?r:x)+(rear?1:-1)*((k==1||k==2)?.19f:0.f),i>=4?-y:y,z);
+ bool vintage=year<1991;
+ float choice=hash01(seed+7031);
+ bool van=!vintage&&!taxi&&(type==4||(type==0&&choice<.101f));
+ bool suv=!vintage&&!van&&(type==3||(type==0&&choice<.371f&&!taxi));
+ bool coupe=!van&&!suv&&choice>.835f&&!taxi&&!vintage;
+ float w=van?.961f:suv?.953f:coupe?.946f:.906f;
+ float f=van?2.407f:suv?2.289f:2.344f;
+ float back=van?-2.475f:suv?-2.213f:-2.343f;
+ float hip=van?.969f:suv?.957f:vintage?.915f:.872f;
+ float roof=van?1.742f:suv?1.604f:vintage?1.462f:coupe?1.334f:1.421f;
+ float rr=van?.381f:suv?.369f:.331f;
+ float dx=van?1.516f:suv?1.392f:1.414f;
+ float hood=van?1.698f:suv?1.28f:vintage?1.227f:1.282f;
+ float trunk=van?back+.044f:suv?back+.143f:coupe?-1.797f:-1.571f;
+ float brow=van?.597f:suv?.432f:vintage?.73f:.288f;
+ float rear=van?back+.322f:suv?back+.59f:coupe?-.891f:-.876f;
+ constexpr Col chrome=Metal|0xbec3c4,trim=0x17191c;
+ Col enamel=(paint&0xffffff)|(29u<<24);
+ Col rubber=0x191c20,window=(31u<<24)|0x0c1921;
+ if(vintage){enamel=(29u<<24)|(paint&0xffffff);window=Glass|0x263440;}
+ struct Band{float z,front,rear,width,round;};
+ Band ring[]={
+  {.155f,f-.166f,back+.155f,w*.878f,.253f},
+  {.216f,f-.055f,back+.054f,w*.955f,.284f},
+  {.336f,f,back,w*.988f,.322f},
+  {hip*.674f,f-.019f,back+.024f,w,.326f},
+  {hip*.776f,f-.095f,back+.047f,w*1.005f,.34f},
+  {hip*.856f,f-.317f,back+.107f,w*.985f,.236f},
+  {hip,hood,trunk,w*.965f,.179f},
+  {mix(hip,roof,.455f),mix(hood,brow,.46f),mix(trunk,rear,.42f),w*(van?.965f:.898f),.131f},
+  {roof-.119f,brow+.104f,rear-.132f,w*(van?.917f:.814f),.124f},
+  {roof-.056f,brow,rear,w*(van?.852f:.744f),.162f},
+  {roof-.014f,brow-.178f,rear+.147f,w*(van?.72f:.623f),.111f}
  };
- for(int j=0;j<6;j++)for(int i=0;i<8;i++){
-  int k=(i+1)%8;
-  Col c=j==4?((i%2)?(Glass|0x101923):trim):paint;
-  V p1=point(j,i),p2=point(j,k),p3=point(j+1,k),p4=point(j+1,i);
-  if(detail&&j!=4){
-   V n=unit(cross(p2-p1,p4-p1));
-   V la=unit(cross(p1-point(j,(i+7)%8),p4-p1)),lb=unit(cross(point(j,(i+2)%8)-p2,p3-p2));
-   face(p1,p2,p3,p4,c,unit(n+la*.45f-Z*.126f),unit(n+lb*.45f-Z*.126f),unit(n+lb*.45f+Z*.191f),unit(n+la*.45f+Z*.191f));
-  }else quad(p1,p2,p3,p4,c);
+ if(van||suv){ring[5].rear=back+.049;ring[5].front+=.194f;}
+ auto surf=[&](int j,int i,float s){
+  auto [z,x,r,y,c]=ring[j];
+  float U,Vv;float bow=j>=6?.082f:.061f;
+  switch(i){
+   case 0: U=x;Vv=0;break;
+   case 1: U=x-.018f;Vv=y*.46f;break;
+   case 2: U=x-bow;Vv=y*.81f;break;
+   case 3: U=x-c*.567f;Vv=y*.944f;break;
+   case 4: U=x-c;Vv=y*.991f;break;
+   case 5: U=mix(x,r,.367f);Vv=y;break;
+   case 6: U=mix(x,r,.673f);Vv=y*.998f;break;
+   case 7: U=r+c;Vv=y*.987f;break;
+   case 8: U=r+c*.51f;Vv=y*.946f;break;
+   case 9: U=r+bow;Vv=y*.807f;break;
+   case 10: U=r+.019f;Vv=y*.454f;break;
+   default: U=r;Vv=0;
+  }
+  if(j==5||j==6||j>=8)z+=(j>=8?.082f:.056f)*(1.-Vv*Vv/(y*y));
+  if(j==6)z+=clamp(-U*.056f,-.065f,.087f);
+  if(j==7)z+=.021f*(1.-Vv*Vv/(y*y));
+  if(j<=6&&i<=3)U-=.068f*Vv*Vv/(y*y);
+  if(j==6&&i>=4&&i<=7)z+=.042f;
+  if(j>=8&&i<5)U-=.093f*Vv*Vv/(y*y);
+  if(j>=8&&i>6)U+=.095f*Vv*Vv/(y*y);
+  if(j==5&&i>=7&&!suv&&!van)z+=.075;
+  return P(U,s*Vv,z);
+ };
+ auto norm=[&](int j,int i,float s){
+  V left=surf(j,i?i-1:1,i?s:-s),right=surf(j,i<11?i+1:10,i<11?s:-s);
+  V up=surf(min(10,j+1),i,s)-surf(max(0,j-1),i,s);
+  return unit(cross(right-left,up))*s;
+ };
+ B(0,0,.228f,(f-back)*.913f,1.694f,.136,trim);
+ for(float s:{1.f,-1.f}){
+  V normalRow[11][12];
+  for(int j=0;j<=10;j++)for(int i=0;i<=11;i++)normalRow[j][i]=norm(j,i,s);
+  for(int j=0;j<10;j++)for(int i=0;i<11;i++){
+   Col c=j==0?trim:enamel;
+   if(j==6||j==7){
+    if(i<3||(i>=4&&i<7)||i>=9)c=window;
+    if(i==3||i==7||i==8)c=(van||suv)?trim:enamel;
+    if(i==3&&(van||suv))c=window;
+   }
+   if(j==1&&i>=4&&i<7&&suv)c=trim;
+   V aa=surf(j,i,s),bb=surf(j,i+1,s),cc=surf(j+1,i+1,s),dd=surf(j+1,i,s);
+   V n1=normalRow[j][i],n2=normalRow[j][i+1],n3=normalRow[j+1][i+1],n4=normalRow[j+1][i];
+   if(j==6||j==7){
+    V nn=unit(cross(bb-aa,dd-aa))*s;
+    n1=unit(nn*1.21+n1);n2=unit(nn*1.21+n2);n3=unit(nn*1.21+n3);n4=unit(nn*1.21+n4);
+   }
+   face(aa,bb,cc,dd,c,n1,n2,n3,n4);
+  }
+  for(int i=0;i<11;i++)tri(P(-.11,0,roof+.078),surf(10,i,s),surf(10,i+1,s),enamel);
+  // Black wheel wells with painted lips and turned alloy rims.
+  for(float x:{dx,-dx}){
+   float lip=rr+.057f;
+   int n=detail?16:8;
+   for(int j=0;j<n;j++){
+    auto arc=[&](int k,float R,float y){float t=-.34+(pi+.68)*k/n;return P(x+cosf(t)*R,s*y,rr+sinf(t)*R);};
+    V a=arc(j,lip,w+.012),b=arc(j+1,lip,w+.012);
+    tri(a,b,P(x,s*(w+.013),rr-.119),rubber);
+    if(detail)quad(a,b,arc(j+1,lip+.021,w+.015),arc(j,lip+.021,w+.015),suv?trim:enamel);
+   }
+   wheel(x,s*(w-.019f),rr);
+   if(detail){
+    for(int k=0;k<7;k++){
+     float t=tau*k/7;
+     V q=P(x,s*(w+.061),rr),dir1=a*cosf(t)+Z*sinf(t),dir2=cross(b,dir1);
+     quad(q+dir1*.047-dir2*.012,q+dir1*.047+dir2*.012,q+dir1*(rr*.56)+dir2*.028,q+dir1*(rr*.56)-dir2*.028,chrome);
+    }
+   }
+  }
+  auto sill=[&](int j,float t){return mix(surf(j,4,s),surf(j,7,s),t)+b*(s*.009f);};
+  if(detail){
+   beam(sill(6,0),sill(6,1),.024,chrome);
+   beam(sill(8,0),sill(8,1),.024,trim);
+   for(int j=6;j<=7;j++){
+    beam(sill(j,.45f),sill(j+1,.45f),.095,trim);
+    if(van||suv)beam(surf(j,3,s),surf(j+1,3,s),.065,trim);
+    if(van||suv)beam(sill(j,.823f),sill(j+1,.823f),.083,trim);
+    beam(surf(j,4,s),surf(j+1,4,s),.05,enamel);
+   }
+   for(float x:{.85f,-.286f,-1.007f}){
+    V line=P(x,s*(w*1.011f),hip*.755);
+    beam(P(x,s*(w*.975f),hip*.968f),line,.007,trim);
+    beam(line,P(x-.032f,s*w,.307),.008,trim);
+   }
+   beam(P(dx-.475,s*w,.297),P(-dx+.469,s*w,.297),.026,suv?trim:tint(enamel,.782));
+   if(van)beam(P(-.26,s*w,hip*.814),P(back+.329,s*(w*.99),hip*.858),.02,trim);
+   for(float x:{.096f,-.906f})B(x,s*(w+.003f),hip*.833,.195,.038,.033,chrome);
+   V mirror=P(hood-.345,s*(w+.129),hip+.112);
+   beam(P(hood-.268,s*w,hip),mirror,.058,trim);
+   ball(mirror,{.101,.13,.068},enamel,9,5);
+   ball(mirror-a*.068,{.034,.103,.046},window,8,4);
+   if(suv||van)beam(P(brow-.046,s*w*.69,roof+.026),P(rear+.081,s*w*.69,roof+.026),.037,chrome);
+  }
+  // Wraparound lenses and daytime running light strips.
+  auto lens=[&](int i,bool red){
+   int j=red?4:3;float sign=red?-1.f:1.f;
+   V o=a*(sign*.018)+b*(s*.011);
+   V A=surf(j,i,s)+o,B=surf(j,i+1,s)+o,C=surf(j+1,i+1,s)+o,D=surf(j+1,i,s)+o;
+   V tl=mix(A,D,.06f),tr=mix(B,C,.17f);
+   quad(tl,tr,C,D,red?0x922017:Metal|0xbfc4c7);
+   quad(mix(tl,D,.62f)+o,mix(tr,C,.62f)+o,C+o,D+o,red?0xe03220:0xfffbe3);
+  };
+  for(int i=1;i<=3;i++)lens(i,false);
+  for(int i=7;i<=9;i++)lens(i,true);
+  beam(P(f-.013,s*.12,.352),P(f-.071,s*.712,.356),.041,trim);
+  if(detail)beam(P(back+.032,s*.13,.364),P(back+.089,s*.682,.377),.045,0xa4221b);
  }
- float roof=section[6].z;
- B((section[6].x+section[6].r)*.5,0,roof,section[6].x-section[6].r-.18,1.311,.035,paint);
+ // The lower face varies by vehicle class. Split kidney-shaped intakes on
+ // compact cars, swept trapezoids on minivans, broad mesh on crossovers.
+ int grille=van?2:suv?1:taxi?0:type==5?(paint==white?0:paint==0xe4e2db?3:1):int(seed%4);
+ float high=van?.798f:suv?.741f:.641f;
  for(float s:{-1.f,1.f}){
-  for(float x:{-1.398f,1.407f}){
-   wheel(x,s*.941,.338);
-   if(detail)for(int k=0;k<7;k++){
-    V n=a*cosf(k*tau/7)+Z*sinf(k*tau/7),f=P(x,s*1.016f,.338);
-    beam(f+n*.068,f+n*.185,.026,chrome);
+  float gap=grille==0?.045:.001;
+  float highWidth=grille==2?.39f:grille==0?.44f:grille==3?.277f:.536f;
+  float lowWidth=grille==2?.73f:grille==0?.359f:grille==3?.586f:.47f;
+  float bottom=grille==0?.413f:.245f;
+  V center0=P(f+.023,s*gap,bottom),center1=P(f+.013,s*gap,high);
+  V corner0=P(f+.008,s*lowWidth,bottom),corner1=P(f-.025,s*highWidth,high-.036f);
+  quad(center0,corner0,corner1,center1,trim);
+  if(detail){
+   beam(center1,corner1,.024,chrome);
+   beam(corner1,corner0,.026,chrome);
+   beam(corner0,center0,.018,chrome);
+   if(grille==0){
+    beam(center0,center1,.02,chrome);
+    for(int k=1;k<7;k++)beam(mix(center0,corner0,k/7.f)+a*.013,mix(center1,corner1,k/7.f)+a*.013,.011,0x616063);
+   }else for(int k=1;k<9;k++){
+    V l=mix(center0,center1,k/9.f)+a*.014,r=mix(corner0,corner1,k/9.f)+a*.015;
+    beam(l,r,k==7?.019:.012,k%4==0&&grille==2?chrome:0x38393a);
+   }
+   // Lower bumper air duct, daytime lights and fog lamp.
+   V edge=P(f-.099,s*.77,.414),inside=P(f-.021,s*.632,.277);
+   quad(inside,P(f-.074,s*.809,.285),edge,P(f-.031,s*.632,.389),trim);
+   if(grille!=3)beam(edge+a*.014,P(f-.01,s*.632,.391),.022,0xf5e9cf);
+   V a0=surf(6,1,s)+a*.021+Z*.008,a1=surf(6,2,s)+a*.021+Z*.008;
+   beam(a0,a1,.019,trim);
+   // Wrap the LED around the shoulder instead of a single floating block.
+   V outer=P(f-.148,s*.784,high+.037);
+   beam(corner1+a*.021,outer,.069,trim);
+   beam(corner1+a*.058+Z*.014,outer+a*.041+Z*.031,.037,0xfffbe6);
+   beam(outer+a*.028,P(f-.277,s*.868,high+.112),.034,Metal|0xdce0e2);
+   beam(P(f-.026,s*.52,.246),P(f-.091,s*.767,.217),.042,trim);
+   if(van||suv){
+    beam(P(back-.006,s*.779,hip*.654),P(back+.097,s*.846,hip*1.083),.07,0xa9261a);
+    beam(P(back+.108,s*.801,hip*1.089),P(back+.256,s*.913,hip*1.087),.05,0x741917);
    }
   }
-  beam(P(-.19,s*.887,.924),P(-.19,s*(section[5].w+.014),section[5].z),.089,dark);
-  beam(P(section[4].r,s*.786,.912),P(section[5].r,s*(section[5].w-.05),section[5].z),.075,paint);
-  B(.91,s*.953,1.02,.22,.247,.116,paint);
-  B(-2.215,.599*s,.674,.054,.512,.204,0x9f1b13);
-  B(2.22,s*.617,.65,.062,.469,.154,Steel|0xd6dfdf);
-  if(!detail)continue;
-  B(-.872,s*.944,.725,.19,.036,.038,chrome);
-  B(.091,s*.944,.725,.196,.037,.034,chrome);
-  B(0,s*.928,.293,2.45,.056,.093,trim);
-  B(.784,s*.987,1.022,.028,.174,.087,0x283c44);
-  B(-.58,s*.929,.812,2,.016,.016,chrome);
-  B(-2.238,.612*s,.687,.031,.459,.042,0xe04727);
-  B(-2.242,.526*s,.62,.03,.248,.049,0xe5d3bc);
-  B(-2.228,.682*s,.318,.041,.211,.054,0xa12116);
-  B(2.24,s*.648,.62,.04,.429,.035,0xfbedd9);
-  B(2.218,s*.688,.397,.057,.286,.104,trim);
-  B(2.248,s*.711,.408,.028,.145,.045,0xe8e7d2);
-  for(float z:{.93f,section[5].z}){
-   Ring k=section[z<1?4:5];
-   beam(P(k.x-.16,s*k.w,z),P(k.r+.16,s*k.w,z),.029,chrome);
-  }
-  for(float x:{-.178f,1.04f,-1.14f})beam(P(x,s*.944,.687),P(x-.052,s*.922,.335),.014,trim);
-  for(float x:{1.407f,-1.398f})for(int i=0;i<9;i++){
-   auto pt=[&](float j){return P(x+.368*cosf(pi*j/9),s*.952f,.34+.363*sinf(pi*j/9));};
-   beam(pt(i),pt(i+1),.042,trim);
-  }
-  beam(P(.61,s*.693,section[5].z-.058),P(1.36,s*.754,.932),.048,paint);
-  if(wagon)beam(P(-1.67,s*.597,roof+.04),P(.26,s*.597,roof+.04),.056,trim);
  }
- B(2.229,0,.565,.06,.938,.255,trim);
- B(-2.248,0,.511,.039,.484,.177,0x949893);
+ if(grille==0||grille==3)B(f+.011,0,.299,.054,1.266,.119,trim);
  if(detail){
-  B(2.22,0,.332,.06,1.12,.11,dark);
-  for(int j=0;j<4;j++)B(2.261,0,.46+j*.061,.013,.73+j*.066,.016,chrome);
-  for(int j=0;j<3;j++)B(2.257,0,.295+j*.035,.019,.97,.01,0x555559);
-  B(2.274,0,.454,.019,.434,.153,0xb1b1a4);
-  B(-2.228,0,.753,.069,.94,.037,chrome);
-  B(-2.203,0,.275,.069,1.61,.075,trim);
-  B(-2.245,0,.805,.061,1.393,.028,paint);
+  tube(P(f+.029,0,high-.058),P(f+.053,0,high-.058),.061,chrome,9,-1,true);
+  tube(P(f+.055,0,high-.058),P(f+.056,0,high-.058),.042,trim,9,-1,true);
  }
- if(taxi){B(-.17,0,roof+.089,.231,.584,.153,0xf9e6a5);B(-.17,0,roof+.026,.318,.751,.061,0x8d7654);}
+ B(f+.059,0,.396,.034,.431,.145,0xbbb8b2);
+ B(back-.009,0,.52,.054,.449,.147,0xa9a8a1);
+ B(back+.021,0,.721,.063,1.135,.029,chrome);
+ if(taxi){
+  B(-.19,0,roof+.081,.257,.623,.082,trim);
+  B(-.19,0,roof+.154,.204,.558,.094,0xf4ece0);
+  if(year<2016)for(float s:{-1.f,1.f})B(-.233,s*(w+.013),.632,1.16,.012,.19,0x357354);
+ }
 }
-
-void Scene::tree(V p,float h,int id){
- Rng rand{uint32_t(id)*3571};bool small=h<3;bool far=len(p)>175;
- bool close=!small&&len(pos(p)-camera(0).p)<56.f;
- float size=h*rand(.77,1.13)*(close?.899f:1.f);V tip=p+V{rand(-.026,.026),rand(-.024,.024),.44}*h;
- Col bark=Bark|0x655445;
- if(!small){
-  tube(p,tip,.023*h,bark,9,.014*h);
-  tube(p,tip*.15f+p*.85f,.035*h,bark,7,.02*h);
+// Fixed branch-tip sprays instead of camera-facing billboards. Randomness
+// comes only from the trunk id and branch number, never the frame number.
+void Scene::spray(V end,V outward,float width,float height,Col leaf,Rng&r,int count){
+ float a=r(0,tau);
+ for(int i=0;i<count;i++){
+  V d=dir(a+2.399963f*i);
+  V n=unit(outward+d*r(.3,.99)+Z*r(-.65,.83));
+  V u=dir(r(0,tau));
+  V v=Z*r(.31,1.f)+cross(u,Z)*r(-.94,.94);
+  V p=end+d*(width*r(.04,.67))+Z*(height*r(-.756,.82));
+  V x=u*(r(.381,.754)*width),y=unit(v)*(r(.47,.837)*height);
+  V hi=unit(n+Z*.66f),lo=unit(n-Z*.38f);
+  Col c=tint(leaf,r(.793,1.216f));
+  float seed=floorf(r(1,183));
+  face(p-x-y,p+x-y,p+x+y,p-x+y,c,lo,lo,hi,hi,1,1,seed,floorf(r(1,123)));
  }
- int count=small?6:far?7:11;
- float a=rand(0,6);
- Col leaf=tint(rand()>.42?Leaf|0x47662d:Leaf|0x64783a,rand(.8,1.12));
- for(int j=0;j<count;j++){
-  a+=2.39996f;float k=(j+.5f)/count;
-  V b=tip+dir(a)*(size*rand(.09,.18))+Z*(h*rand(.07,.21));
-  V c=p+dir(a)*(size*sqrtf(k)*(small?.54f:.317f))+Z*(h*((small?.642f:.917f)-k*.29f+rand(-.064,.064)));
-  if(!small){
-   V fork=mix(p,tip,rand(.69,.99));
-   tube(fork,b,.0108*h,bark,5,.0061*h);
-   tube(b,c,.0064*h,bark,5,.0023*h);
-   if(!far)for(float q:{-1.f,1.f})tube(b,c+dir(a+q*1.61f)*(.104*h),.0035*h,bark,4,.0017*h);
+}
+void Scene::tree(V p,float h,int id){
+ if(h<.05)return;
+ Rng r{uint32_t(id)*3571u+798u};
+ float range=len(pos(p)-camera(0).p);
+ bool near=range<65,mid=range<130;
+ bool bush=h<3;
+ bool row=site==2&&id>=3301&&id<3320;
+ bool tall=site==2&&((id==3301&&year<2021.03)||id==4301||id==4302||id==3303);
+ bool pruned=site==2&&year>2020.81&&(row||(id>=3910&&id<4130));
+ bool autumn=site==1&&year>2014.86&&year<2015.23&&id%3!=2;
+ int species=tall?2:pruned?3:row?0:int(r(0,3.98f));
+ float radius=h*r(.838,1.165)*(species==0?.467f:species==1?.339f:species==2?.209f:.358f);
+ float fork=species==0?.32f:species==1?.431f:species==2?.29f:.38f;
+ if(bush){fork=.15f;radius=.464f*h;}
+ float lean=r(-.064,.064),yaw=r(0,tau);
+ V start=p+Z*(fork*h)+dir(yaw)*(lean*h);
+ V elbow=mix(p,start,.536f)+dir(yaw+1.57f)*r(-.015,.015)*h;
+ V tip=p+Z*(h*.826f)+dir(yaw)*(lean*h*1.483f);
+ Col trunk=tint(Bark|(pruned?0x978875:species==0?0x635844:species==2?0x5f554a:0x746653),r(.736,1.187));
+ Col leafPalette[]={0x455e2d,0x53672c,0x374c28,0x667339};
+ Col leaf=tint(Spray|leafPalette[species],r(.856,1.174));
+ if(autumn||pruned)leaf=Spray|(autumn?0x674d37:id%3==0?0xa07239:id%3==1?0x82873a:0x926032);
+ float trunkWidth=h*(pruned?.0122f:species==0?.029f:species==1?.022f:species==2?.0191f:.021f);
+ if(!bush){
+  tube(p,elbow,trunkWidth*1.19,trunk,near?10:6,trunkWidth);
+  tube(elbow,start,trunkWidth,trunk,near?10:6,trunkWidth*.817);
+  tube(start,mix(tip,start,.23f),trunkWidth*.638,trunk,6,trunkWidth*.238);
+  if(near&&!pruned)for(int j=0;j<5;j++){
+   V d=dir(yaw+j*1.256f);
+   tube(p+d*trunkWidth*2.1f,mix(p,elbow,.36f),trunkWidth*.517,trunk,5,trunkWidth*.396);
   }
-  float radius=size*(small?.44f:rand(.132,.208));
-  Col color=tint(leaf,rand(.82,1.21)*(1.12-.24*k));
-  float hz=rand(.7,1.17);
-  if(close){
-   Rng leaves{uint32_t(rand.i+571)};
-   for(int k=0;k<5;k++){
-    V n=dir(2.4f*k+a);float f=leaves(.25f,.77f);
-    V w=c+n*(radius*f)+Z*leaves(-.6f,.6f)*radius;
-    float rr=radius*leaves(.37,.59);
-    tube(b,w,.0029*h,bark,4,.0014*h);
-    ball(w,{rr,rr*.91f,rr*hz},tint(color,leaves(.86,1.18)),6,4,.763,leaves.i);
+ }
+ int branches=bush?6:near?12:mid?10:7;
+ float treetop=species==2?.968f:species==0?.888f:.915f;
+ for(int i=0;i<branches;i++){
+  float a=yaw+2.399963f*i+r(-.275,.275);
+  V u=dir(a),v=cross(Z,u);
+  float k=(i+.83f)/branches;
+  float offset=sqrtf(max(.022f,1.f-k*k))*r(.585f,1.069f)*radius;
+  float z=mix(species==2?.504f:species==0?.655f:.594f,treetop,k)+r(-.093,.078);
+  if(bush)z=.424f+.429f*k;
+  V b=mix(start,tip,(species==0?.325f:.722f)*k);
+  V end=p+u*offset+Z*(h*z)+dir(yaw)*(lean*h*1.341f);
+  V m=mix(b,end,r(.381,.703))+v*r(-.053,.053)*h+Z*r(-.04,.065)*h;
+  if(!bush){
+   tube(b,m,trunkWidth*(.523f-.286f*k),trunk,near?6:4,h*.0052);
+   tube(m,end,h*.00543,trunk,near?5:4,h*.0018);
+  }
+  Col c=tint(leaf,r(.785,1.18)*(.827+.257*k));
+  float width=radius*r(.319,.565);
+  if(bush)width=radius*.476;
+  float ht=width*(species==2?1.78f:species==0?.723f:1.013f);
+  if(pruned){width*=.666;ht*=.738;}
+  if(!near&&!mid){
+   ball(end,{width,width*.89f,ht},(c&0xffffff)|Leaf,5,3,.76,r.i);
+   spray(end,u+Z*.24,width*1.14,ht*1.19,c,r,4);
+   continue;
+  }
+  int shoots=near?6:4;
+  for(int j=0;j<shoots;j++){
+   V du=dir(a+2.399963*j);
+   V l=end+du*width*r(.27,1.104)+Z*ht*r(-.64,.87);
+   V l0=mix(m,end,r(.31,.968));
+   V e=mix(l0,l,r(.42,.69))+v*r(-.095,.095)*width+Z*(r(-.12,.12)*ht);
+   if(!bush){
+    tube(l0,e,h*.00281,trunk,4,h*.00168);
+    tube(e,l,h*.00173,trunk,3,h*.00078);
    }
-  }else ball(c,{radius,radius*.88f,radius*hz},color,far?5:7,far?3:5,.58,rand.i);
-  if(!far)for(int i=0;i<(small?12:close?51:27);i++){
-   V u=dir(rand(0,tau));float f=rand(-.9,1);
-   V n=u*sqrtf(1-f*f)+Z*f;V l=c+n*(radius*rand(.76,1.2));
-   V d=dir(rand(0,tau))*radius*.26;V e=unit(cross(d,n)+Z*.082f)*radius*.33;
-   face(l-d-e,l+d-e,l+d+e,l-d+e,tint(color,rand(.76,1.35)),n,n,n,n,2,2,3,3);
+   float f=near?.707f:.896f;
+   if(!pruned&&!autumn&&!bush&&j<2)
+    ball(l,{width*.347f,width*.33f,ht*.335f},(tint(c,.924)&0xffffff)|Leaf,5,3,.812,r.i);
+   spray(l,unit(l-end+u*.16f+Z*.15),width*f,ht*f,c,r,pruned?4:near?10:7);
   }
  }
 }
@@ -296,23 +626,79 @@ void Scene::person(V p,float angle,int seed,bool work){
  auto f=[&](float x,float y,float h){return p+u*x+v*y+z*h;};
  constexpr Col jacket[]={0x363f50,0x5a6677,0x4c362c,0xdfd7c3,0xb77f6f,0xd7d9dd,0x3a3436,0x865345,0xb1a493};
  Col shirt=work?0xe17b23:jacket[seed%9],trousers=seed%4?0x232932:0x415269,skin=0xad8264;
- float stride=r(.018,.281);
- for(float sign:{1.f,-1.f}){
-  V hip=f(0,sign*.096,.849),knee=f(stride*.44*sign+.044,sign*.102,.434);
-  V ankle=f(stride*sign,sign*.137,.106);
-  tube(hip,knee,.108,trousers,6,.085);
-  tube(knee,ankle,.085,trousers,6,.062);
-  obox(ankle+u*.065-z*.047,u*.24,v*.133,z*.103,seed%4?0x292523:0xaaa69c);
-  V shoulder=f(.023,sign*.195,1.329),elbow=f(-stride*.371*sign,sign*.233,1.024),hand=f(-stride*.83*sign+.11,sign*.205,.785);
-  tube(shoulder,elbow,.077,shirt,6,.064);tube(elbow,hand,.065,work?0x585d64:shirt,6,.043);
-  ball(hand,{.044,.044,.071},skin,6,3);
+ if(year<1962){
+  shirt=(seed%4)?0xc2b39a:0x504237;
+  trousers=(seed%3)?0x484339:0x94816b;
+  if(seed%3==0){
+   tube(f(.02,0,1.701),f(.02,0,1.731),.193,0x8e795d,12,-1,true);
+   tube(f(.02,0,1.731),f(.02,0,1.822),.133,0xb09974,10,.085,true);
+  }
  }
- ball(f(.007,0,1.104),{.156f*scale,.242f*scale,.363f*scale},shirt,8,6);
- tube(f(.021,0,1.358),f(.036,0,1.581),.078,skin,6);
- ball(f(.036,0,1.587),{.111f*scale,.099f*scale,.146f*scale},skin,8,5);
- ball(f(.008,0,1.629),{.117f*scale,.111f*scale,.121f*scale},work?0xe5c351:0x332a25,8,5);
+ // Give each pedestrian a load-bearing leg, a moving leg and an opposed
+ // shoulder swing. All profiles use the same local frame as the feet.
+ bool formal=seed%4==2&&!work;
+ bool bag=year>=1975&&!work&&seed%3==0;
+ bool phone=!work&&year>2004&&seed%7==2;
+ bool close=len(pos(p)-camera(0).p)<60;
+ Col hair=seed%7==0?0x61554a:seed%3?0x262123:0x3b302b;
+ float stride=seed%4==0?.034f:r(.103,.262);
+ float build=r(.868,1.07);
+ float lean=stride*.24f;
+ float hipZ=.873f-.33f*stride*stride;
+ auto circle=[&](float x,float h,float depth,float width,int i){
+  float a=i*tau/10;
+  return f(x+depth*cosf(a)*build,width*sinf(a)*build,h);
+ };
+ auto course=[&](float x,float y,float a,float b,float X,float Y,float A,float B,Col mat){
+  for(int i=0;i<10;i++){
+   V n=unit(u*(cosf(i*tau/10)*b)+v*(sinf(i*tau/10)*a));
+   V nn=unit(u*(cosf((i+1)*tau/10)*b)+v*(sinf((i+1)*tau/10)*a));
+   face(circle(x,y,a,b,i),circle(x,y,a,b,i+1),circle(X,Y,A,B,i+1),circle(X,Y,A,B,i),mat,n,nn,nn,n);
+  }
+ };
+ Col coat=work?0xc56a26:shirt;
+ course(.0,hipZ-.111,.121,.169,.0,hipZ+.051,.12,.172,trousers);
+ course(0,hipZ-.046,.148,.19,.014,1.012,.118,.165,coat);
+ course(.014,1.012,.118,.165,lean,1.279,.149,.194,shirt);
+ course(lean,1.279,.149,.194,lean,1.378,.111,.20,shirt);
+ course(lean,1.378,.111,.20,lean+.008,1.441,.087,.098,tint(shirt,.937));
+ course(lean+.008,1.441,.087,.098,lean+.011,1.456,.071,.077,tint(shirt,.712));
+ for(float sign:{1.f,-1.f}){
+  V hip=f(0,sign*.084,hipZ),knee=f(stride*.48*sign+.032,sign*.085,.462);
+  V ankle=f(stride*sign,sign*.097,.106);
+  tube(hip,knee,.096*build,trousers,7,.072*build);
+  V shin=mix(knee,ankle,.377);
+  tube(knee+z*.016,shin,.068*build,trousers,7,.077*build);
+  tube(shin,ankle-z*.016,.075*build,trousers,7,.056*build,true);
+  V heel=ankle-u*.051-z*.044,toe=ankle+u*.173-z*.061;
+  tube(heel,toe,.068,seed%3?0x231e19:0xb6b4a7,8,.043,true);
+  obox(ankle+u*.059-z*.093,u*.24,v*.116,z*.024,seed%4?0x201f1d:0xbdc0b7);
+  V shoulder=f(lean,sign*.179*build,1.318);
+  V elbow=f(-stride*.443*sign+.017,sign*.227*build,1.044);
+  V hand=f(-stride*.81*sign+.111,sign*.198*build,.829);
+  if(phone&&sign==1){elbow=f(.117,.216,1.081);hand=f(.32,.056,1.21);}
+  if(bag&&sign<0)hand=f(.163,-.128,1.222);
+  ball(shoulder,{.083,.087,.087},shirt,7,4);
+  tube(shoulder,elbow,.081*build,shirt,7,.061*build);
+  bool shortSleeve=!work&&!formal&&seed%3!=1;
+  if(shortSleeve)tube(mix(shoulder,elbow,.562),elbow,.068,skin,7,.067);
+  tube(elbow,hand,.065,work?0x565e63:shortSleeve?skin:shirt,7,.037,true);
+  ball(hand,{.038,.04,.069},skin,6,4);
+  if(close&&phone&&sign==1)obox(hand+u*.042+z*.06,u*.012,v*.073,z*.138,0x2a2b32);
+  if(close&&bag){
+   tube(shoulder+z*.082,f(.171,sign*.14,1.207),.022,0x252528,5);
+   tube(f(.171,sign*.14,1.207),f(.032,sign*.162,1.045),.02,0x2b2b2e,5);
+  }
+ }
+ if(close&&formal)beam(f(lean+.124,0,1.354),f(.14,0,1.051),.021,tint(shirt,.669));
+ // Anonymous head and hair, without facial features.
+ tube(f(lean+.011,0,1.381),f(lean+.038,0,1.569),.069*scale,skin,8,.063*scale);
+ V head=f(lean+.048,0,1.584);
+ ball(head,{.103f*scale,.092f*scale,.132f*scale},skin,10,6);
+ ball(head-u*.022+z*.038,{.116f*scale,.104f*scale,.115f*scale},work?0xe5c351:hair,10,6);
+ if(!work&&seed%4==0)ball(head-u*.086-z*.038,{.087,.109,.151},hair,7,5);
  if(work){
-  tube(f(.04,0,1.612),f(.04,0,1.664),.154,0xf5cf6c,9,.137,true);
-  obox(f(0,0,1.054),u*.31,v*.479,z*.07,0xf6e9ae);
- }else if(seed%3==0)ball(f(-.154,0,1.176),{.111,.174,.211},0x332f37,7,5);
+  tube(head+z*.018,head+z*.051,.154,0xf5cf6c,10,.137,true);
+  course(.014,1.014,.124,.176,.021,1.086,.137,.184,0xe9da9c);
+ }else if(bag)ball(f(-.148,0,1.176),{.117,.153,.207},0x332f37,8,6);
 }

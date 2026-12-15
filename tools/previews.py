@@ -1,6 +1,6 @@
-"""Rebuild the two local preview sheets from the finished stills."""
+"""Rebuild the local preview sheets with identical dates and views in each pair."""
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 def sheet(name, rows, width):
     height = width * 9 // 16
@@ -12,6 +12,37 @@ def sheet(name, rows, width):
                 result.paste(image, (x * (width + 4), y * (height + 4)))
     result.save(Path("out", name + ".jpg"), quality=93)
 
+def rounds():
+    pairs = [
+        "beimen_1934-04-15_street",
+        "beimen_2014-04-15_streetview",
+        "beimen_2016-02-09_aerial",
+        "beimen_2022-03-15_streetview",
+        "dome_2014-04-15_streetview",
+        "dome_2015-01-15_streetview",
+        "dome_2022-10-15_streetview",
+        "dome_2023-12-02_street",
+        "tpac_2015-03-15_streetview",
+        "tpac_2019-08-15_streetview",
+        "tpac_2022-01-15_street",
+    ]
+    width, height, head, gap = 1088, 612, 76, 6
+    background = (16, 28, 36)
+    result = Image.new("RGB", (2 * width + gap, head + len(pairs) * (height + gap)), background)
+    font = ImageFont.truetype("/usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc", 32, index=3)
+    draw = ImageDraw.Draw(result)
+    for col, (title, folder) in enumerate([("第一輪", "out/r1/final"), ("第二輪", "out/final")]):
+        x = col * (width + gap)
+        color = "#ffdb9c" if col else "#dde6eb"
+        draw.text((x + width//2, head//2-3), title, font=font, fill=color, anchor="mm")
+        draw.rectangle((x, head - 4, x + width - 1, head - 1), fill=color)
+        for row, label in enumerate(pairs):
+            with Image.open(Path(folder, label + ".png")) as image:
+                assert image.size == (1920, 1080)
+                frame = image.resize((width, height), Image.Resampling.LANCZOS)
+                result.paste(frame, (x, head + row * (height + gap)))
+    result.save("out/r1_vs_r2.jpg", quality=94, subsampling=0)
+
 if __name__ == "__main__":
     views = ["street", "aerial", "aerial", "street"]
     sheet("overview", [
@@ -21,3 +52,5 @@ if __name__ == "__main__":
     ], 640)
     days = [f"2016-02-{day:02d}" for day in range(7, 14)] + ["2016-07-15"]
     sheet("beimen-week", [("beimen", days[i:i+4], ["aerial"]*4) for i in (0, 4)], 512)
+    if Path("out/r1/final").is_dir():
+        rounds()

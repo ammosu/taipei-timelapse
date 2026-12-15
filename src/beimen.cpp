@@ -176,24 +176,130 @@ V path(float x){
 }
 V edge(float x,float r,float h=0){V u=path(x+.1)-path(x-.1);return path(x)+unit(cross(u,Z))*r+Z*h;}
 float removal(float x){return .9f+abs(x-6)*.03f;}
+constexpr Col fracture=33u<<24,weathered=34u<<24,trail=35u<<24;
+void chip(Mesh&m,V p,V u,V w,V n,Col c,Rng&r,bool large){
+ // Spalled edges: roughly parallel planar skins, split and aggregate faces.
+ V lo[7],hi[7];
+ int count=large?7:4;
+ for(int k=0;k<count;k++){
+  float a=tau*k/count+.29f;
+  float x=cosf(a),y=sinf(a);
+  float scale=1.f/max(abs(x),abs(y));
+  V b=u*x*scale*r(.58,1.06)+w*y*scale*r(.68,1.04);
+  hi[k]=p+b+n*r(.52,1.02);
+  lo[k]=p+b*r(.747,1.132)-n*r(.746,1.16);
+ }
+ for(int j=0;j<count;j++){
+  int k=(j+1)%count;
+  Col side=tint(c,r(.62,.95));
+  m.tri(hi[j],hi[k],p+n,c);
+  if(large){
+   m.tri(lo[j],lo[k],p-n,tint(c,.694));
+   m.tri(hi[j],lo[j],lo[k],side);m.tri(hi[j],lo[k],hi[k],tint(side,r(.83,1.137)));
+  }else m.quad(hi[j],lo[j],lo[k],hi[k],side);
+ }
+}
+void cage(Mesh&m,V start,V u,V v,int key,float size,int bars){
+ Rng r{(unsigned)key*7963+8318};
+ for(int j=0;j<bars;j++){
+  float extent=r(.619,1.268),wave=r(.16,.47),bend=r(-.43,.48),phase=r(0,tau);
+  V a=start+v*r(-.43,.43)*size;
+  V prev=a;
+  Col rod=Steel|tint(r()<.31?0x604236:0x443933,r(.758,1.31));
+  for(int k=1;k<=6;k++){
+   float t=k/6.f;
+   V p=a+(u*(t*extent+wave*t*sinf(t*5.3f+phase))+v*(t*bend+.16f*t*sinf(7*t+phase))+Z*(.42f*sinf(pi*t)+r(-.09,.11)))*size;
+   m.tube(prev,p,.0118,rod,4);prev=p;
+  }
+ }
+}
 void broken(Scene&m,V p,V side,V out,int seed,float width=16){
- Rng r{(unsigned)seed};int n=int(width*3.6);
+ Rng r{(unsigned)seed};int n=int(width*5.1);
  auto f=[&](float y,float z,float x=0){return p+side*y+Z*z+out*x;};
  for(int j=0;j<n;j++){
   float a=(float(j)/n-.5f)*width,b=a+width/n;
-  float depth=abs(a)<width*.32?1.93f:.53f;
-  float l=r(0,.7);
+  float depth=abs(a)<width*.316?1.93f:.51f;
+  float l=r(.02,.713);
   V A=f(a,-.01,l),B=f(b,-.04,r(0,.52)),C=f(b,-depth,r(0,.23)),D=f(a,-depth,r(0,.37));
-  Col c=Concrete|tint(0x847f77,r(.69,1.3));
-  m.quad(A,B,C,D,c);m.quad(A,B,f(b,0,-.25),f(a,0,-.25),c);
-  m.tri(A,C,f(a,-depth*.42f,.36f+l),tint(c,.86));
-  for(int k=0;k<3;k++){
-   V prev=f(a,-r(.065,depth*.9),-.12);float ln=r(.54,2.82),s=r(-.6,.6),bend=r(.2,1.5);
-   for(int u=1;u<=5;u++){
-    float t=u*.2f;
-    V pt=f(a+s*t+r(-.08,.08),-.17f-bend*ln*t*t+r(-.14,.14),ln*.46f*t+r(-.09,.09));
-    m.tube(prev,pt,.016f,Steel|0x524c44,4);prev=pt;
+  Col c=fracture|tint(0x8a8781,r(.699,1.247));
+  m.quad(A,B,C,D,c);m.quad(A,B,f(b,0,-.25),f(a,0,-.25),Concrete|0x646056);
+  m.tri(A,C,f(a,-depth*.42f,.36f+l),tint(c,.826));
+  if(j%4==0)chip(m,f(a,-depth*.52,.267),out*.31,side*.281,Z*(depth*.382),c,r,true);
+  for(int k=0;k<4;k++){
+   float h=-r(.077,depth*.89);
+   V prev=f(a,h,-.184);
+   float ln=r(.86,3.674),s=r(-.657,.657),bend=r(.36,1.46),sway=r(.12,.737),phase=r(0,tau);
+   Col rod=Steel|tint(k?0x4f4942:0x654839,r(.791,1.26));
+   for(int u=1;u<=8;u++){
+    float t=u*.125f;
+    V pt=f(a+s*t+.235f*t*sinf(7*t+phase)+r(-.046,.046),
+      h-bend*ln*t*t+.23f*t*sinf(8*t+phase)+r(-.081,.081),
+      ln*.593f*(1-(1-t)*(1-t))+sway*t*sinf(5*t+phase)+r(-.084,.094));
+    m.tube(prev,pt,k==2?.022f:.014f,rod,4);
+    if(u==5&&j%7==1&&k==0)chip(m,pt,out*.139,side*.182,Z*.137,fracture|0x88857f,r,true);
+    prev=pt;
    }
+  }
+ }
+ // Uneven torn transverse distribution steel interlaces the longitudinal bars.
+ for(int line=0;line<6;line++){
+  V last{};
+  for(int k=0;k<=n;k++){
+   float x=(float(k)/n-.5f)*width;
+   V b=f(x,-.17-line*.139f-.35f*(1+cosf(x*1.49+line))-.085f*r(0,1),.511+.13f*line+.238f*sinf(2*x+.6*line));
+   if(k%11)m.tube(last,b,.014,Steel|0x56423a,4);
+   last=b;
+  }
+ }
+}
+float spoilHeight(float x,float y){
+ float bank=.61f+.28f*sinf(x*.389f+y*.142f)+.147f*cosf(.94f*x-.571f*y);
+ float side=sat(1.16f-abs(y*.138f));
+ return (.183f+.925f*side*bank+.129f*cosf(y*3.21f+x)+.098f*sinf(x*4.91f+y*2.27f))*sat(1.49f-abs(y)*.172f);
+}
+float cleared(float day,int i){
+ float x=-110+i*4;
+ float start=clamp(max(removal(x)+.62f,3.06f+2.25f*hash01(i+87)+abs(x-5)*.009f),3.2f,6.63f);
+ return 1-step(day,start-.59,min(7.f,start+1.1f));
+}
+void spoil(Scene&m,int i,float x,float pile,float day){
+
+ V t=unit(cross(Z,path(x+1)-path(x))),a=cross(t,Z);
+ auto ground=[&](float s,float y){
+  float t=clamp((s-x)*.25f+.093f*sinf(y*1.768f),.0f,1.f);
+  t=t*t*(3.f-2.f*t);
+  float leftover=mix(.5f*(cleared(day,i-1)+pile),.5f*(cleared(day,i+1)+pile),t);
+  V q=edge(s,y);q.z=.135f+max(.0f,spoilHeight(s,y))*leftover;
+  return q;
+ };
+ // Continuous low windrow of crushed concrete and powder, not a field of individual stones.
+ for(int j=0;j<4;j++)for(int k=-10;k<10;k++){
+  float u=k*.801f,w=u+.801f;
+  V p0=ground(x+j,u),p1=ground(x+j+1,u),p2=ground(x+j+1,w),p3=ground(x+j,w);
+  m.tri(p0,p1,p2,trail|0x918675);m.tri(p2,p3,p0,trail|0x8f8273);
+ }
+ int count=abs(x)<48?212:74;
+ for(int j=0;j<count;j++){
+  Rng r{uint32_t(451701*i+34583*j+41193)};
+  float y=r(-8.51,8.51),s=x+r(0,4);
+  V b=ground(s,y);
+  float amount=step(pile,hash01(r.i)*.5,1);
+  bool slab=j<12,large=slab||j%6==0;
+  float size=(slab?r(.478,1.329):large?r(.229,.511):r(.042,.216))*amount;
+  if(size<.018)continue;
+  float tilt=r(-.87,.87),yaw=r(-1.15,1.15);
+  V u=unit(a*cosf(yaw)+t*sinf(yaw)+Z*tilt),w=unit(cross(u,Z)+Z*r(-.36,.36)),n=unit(cross(w,u));
+  float thick=slab?r(.102,.247):r(.294,.71);
+  Col c=fracture|tint(slab?0x9e9b93:0xa7a298,r(.589,1.174));
+  chip(m,b+n*(size*thick*.35),u*size,w*size*r(.267,.844),n*size*thick,c,r,large);
+  if(j%29==0&&abs(x)<67)cage(m,b,u,w,i*777+j,r(.72,2.076)*pile,slab?9:4);
+ }
+ // Rubble is separated from tangled reinforcement along the edge of the site.
+ if(i%4==0&&abs(x)<79&&pile>.005){
+  for(int k=0;k<6;k++){
+   float side=i%8?-6.32f:6.43f;
+   V b=ground(x+.57f*k,side);
+   cage(m,b+Z*.088f,unit(a+t*(.44f*sinf(i+k))),t,i*8113+k,1.189f*pile,10);
   }
  }
 }
@@ -215,6 +321,17 @@ void excavator(Scene&m,V p,float angle,float phase,Col yellow=0xe5a023){
  m.tube(at(0,0,.47),at(0,0,1.39),1.13,0x2e3231,15,-1,true);
  B(-.39,0,1.71,4.05,2.85,.83,yellow);B(-1.55,0,2.314,1.68,2.64,.65,yellow);
  B(.58,.78,2.66,1.68,1.23,1.77,dark);B(.58,.78,2.83,1.74,1.28,1.24,Glass|0x203842);
+ for(float s:{-1.f,1.f}){
+  float y=.78+s*.656;
+  for(float x:{-.226f,.457f,1.401f})B(x,y,2.744,.061,.046,1.412,dark);
+  for(float z:{2.222f,2.624f,3.43f})B(.587,y,z,1.784,.056,.052,0x232625);
+  for(int k=0;k<9;k++)B(-1.56,1.441*s,1.822+k*.065,.83,.033,.029,0x49423c);
+  B(-.27,1.456*s,1.356,3.91,.032,.081,0x453f36);
+  B(-.334,1.457*s,1.74,.055,.037,.708,0x60462f);
+  B(.665,1.453*s,1.74,.036,.037,.719,0x60462f);
+  for(float x:{.085f,1.12f})B(x,s*1.466,1.831,.187,.03,.044,0x4f483c);
+  B(.985,y,2.478,.193,.103,.051,iron);
+ }
  B(.602,.78,3.54,1.87,1.36,.136,yellow);B(-2.431,0,1.762,.112,2.49,.345,dark);
  for(int k=0;k<6;k++)B(-1.34,-1.335,2.13+k*.072,.72,.038,.037,dark);
  float sway=cosf(phase);
@@ -226,6 +343,16 @@ void excavator(Scene&m,V p,float angle,float phase,Col yellow=0xe5a023){
   cylinder(a+t+u*.69,b+t+u*.66);
   cylinder(b+t+Z*.51,c+t+Z*.64+u*.19);
   cylinder(c+t-u*.34,d+t-u*.42);
+ }
+ for(int j=0;j<4;j++){
+  V offset=v*(-.214f+j*.139f);
+  V old=b+offset;
+  for(int k=1;k<=22;k++){
+   float t=k/22.f;
+   V pt=t<.52f?mix(b,c,t/.52f):mix(c,d,(t-.52f)/.48f);
+   pt+=offset+Z*(.456+.31*sinf(t*tau*1.23f))+(t>.53?u*.32:V{});
+   m.tube(old,pt,.034,0x302b25,6);old=pt;
+  }
  }
  for(V t:{a,b,c,d})m.tube(t-v*.41,t+v*.41,.172,dark,9,-1,true);
  side(d,d+u*.25-Z*1.41,.513,.715,0x494a48);
@@ -256,6 +383,64 @@ void branch(Scene&m,float day){
   }
   if(day>=gone-4.35/26)broken(m,point(t),unit(f(t,1,0)-point(t)),unit(point(t)-point(w)),i,8.17);
  }
+}
+void mobileCrane(Scene&m,V p,float angle,float day){
+ V axis=unit(V{.994,.118}),u=dir(angle),v=cross(Z,u);
+ auto block=[&](V a,float x,float y,float z,float w,float d,float h,Col col){
+  V b=cross(Z,a);
+  m.obox(p+a*x+b*y+Z*z,a*w,b*d,Z*h,col);
+ };
+ constexpr Col yellow=Steel|0xda9333,truss=Steel|0x963928;
+ block(axis,0,0,1.02,2.846,8.73,.658,Steel|0x243331);
+ block(axis,0,0,1.395,3.026,8.67,.284,Steel|0x56685f);
+ V across=cross(Z,axis);
+ for(float s:{-1.f,1.f}){
+  for(float y:{-3.47f,-2.112f,1.94f,3.523f}){
+   V q=p+axis*(1.263f*s)+across*y+Z*.583f;
+   m.tube(q-axis*.281,q+axis*.281,.585,0x232627,16,-1,true);
+   m.tube(q+axis*(s*.282),q+axis*(s*.319),.348,iron,12,-1,true);
+   m.tube(q+axis*(s*.32),q+axis*(s*.34),.183,0x374241,9,-1,true);
+  }
+  for(float k:{-4.03f,4.03f}){
+   V q=p+axis*(s*2.91)+across*k;
+   m.beam(q+Z*1.19,q-axis*(s*1.473)+Z*1.19,.334,yellow,.348);
+   m.tube(q+Z*.091,q+Z*1.52,.119,Steel|0x50585b,9);
+   m.tube(q,q+Z*.16,.367,0x2d3032,10,-1,true);
+   m.tube(q+Z*.86,q+Z*1.51,.165,yellow,10,-1,true);
+   for(int k=0;k<4;k++)block(axis,s*(1.81+.263*k),dot(q-p,across),1.18,.117,.348,.351,0x37342b);
+  }
+  block(axis,s*1.483,0,1.065,.221,2.27,.729,Steel|0x566658);
+  for(int j=0;j<6;j++)block(axis,s*1.61,-.817+j*.326,1.096,.028,.194,.052,0xccae4c);
+ }
+ m.tube(p+Z*1.531,p+Z*1.857,1.386,0x373d3e,18,-1,true);
+ block(u,-.72,0,2.331,3.86,2.67,1.043,yellow);
+ block(u,-2.287,0,2.667,1.17,2.768,1.26,truss);
+ for(int j=0;j<6;j++)block(u,-2.892,0,2.29+.152*j,.035,2.183,.061,0x432c29);
+ block(u,.327,-1.11,2.879,1.756,1.153,2.122,yellow);
+ block(u,.327,-1.141,3.241,1.823,1.19,1.207,Glass|0x1d2f36);
+ for(float t:{-.541f,.511f,1.187f})block(u,t,-1.719,3.246,.072,.105,1.302,0x353a38);
+ block(u,.327,-1.14,3.934,1.972,1.236,.171,iron);
+ V b=p-u*1.687+Z*3.357;
+ V tip=b+u*15+Z*(22+3*sinf(day*2));
+ V d=unit(tip-b),n=unit(cross(d,v));
+ V piston=p+u*.428+Z*2.45,arm=mix(b,tip,.282f)-n*.436;
+ m.tube(piston,arm,.241,Metal|0xadaca2,10);
+ m.tube(piston,mix(piston,arm,.71f),.318,yellow,10);
+ for(int k=0;k<4;k++){
+  V a=mix(b,tip,k/4.f),end=mix(b,tip,(k+1)/4.f);
+  float span=.958-.157*k;
+  m.beam(a,end,span,k<2?truss:Steel|0x495051,span*1.142f);
+  m.beam(end-d*.27,end,span+.132,k<2?yellow:iron,span*1.31f);
+  m.tube(a+n*.77,end+n*.77,.027,0x373638,5);
+  m.beam(end,end+n*.794,.083,iron);
+ }
+ V hook=tip-Z*(13+3*cosf(day));
+ for(float s:{-1.f,1.f}){
+  m.tube(tip+v*(s*.178f),hook+v*(s*.095f),.021,0x373332,5);
+  m.tube(tip-v*.283,tip+v*.283,.323,yellow,12,-1,true);
+ }
+ m.obox(hook,u*.331,v*.42,Z*.657,yellow);
+ m.tube(hook-Z*.261,hook-Z*.913,.062,0x313338,6);
 }
 void siteworks(Scene&m){
  float day=(m.year-demolition)*366.;
@@ -290,7 +475,14 @@ void siteworks(Scene&m){
    if(day>7.2+hash01(i+j*31)*3.78)continue;
    float x=-87+14*i;V a=edge(x,10*s),b=edge(x+14,10*s);a.z=b.z=.075;
    if(j&&x<20&&x>-46)continue;
-   m.fence(a,b,1.87,Concrete|0xe1e0d9);
+   m.fence(a,b,.735,Hoar|0xc3c4c2);
+   for(int k=0;k<7;k++){
+    V p=mix(a,b,k/7.f),q=mix(a,b,(k+1)/7.f);
+    m.beam(p,p+Z*1.91,.073,Steel|0x848987);
+    m.beam(p+Z*1.89,q+Z*1.89,.077,Steel|0x9b9d9c);
+    m.quad(p+Z*.73,q+Z*.73,q+Z*1.87,p+Z*1.87,(36u<<24)|0x988f82,len(q-p)*12,13);
+    if(k%2==1)m.tube(p+Z*1.92,p+Z*2.083,.068,0xb72017,8,.059,true);
+   }
    for(int k=0;k<5;k++){
     V p=mix(a,b,float(k)/5)+V{.4f*s,.85f*s,0};
     m.box(p+Z*.034,{.49,.49,.074},0x454343);
@@ -304,32 +496,21 @@ void siteworks(Scene&m){
   float x=-110+4*i;
   float brokenAt=removal(x);
   if(day<brokenAt||day>6.78+.221*hash01(i))continue;
-  Rng r{uint32_t(i*701)};
+
   V g=path(x),q=path(x+4);g.z=q.z=.122;
   m.rect((g+q)*.5f,unit(q-g)*5.15f,unit(cross(Z,q-g))*17,Dirt|0x807970);
   // Work outward from the gate, shifting debris to stockpiles before hauling it away.
-  double clear=clamp(max(double(brokenAt)+.62,3.06+2.25*hash01(i+87)+abs(x-5)*.009),3.2,6.63);
-  float pile=1-step(day,clear-.59,min(7.,clear+1.1));
-  for(int j=0;j<73;j++){
-   float u=r(-7.53,7.53),h=(1-abs(u/8.f))*pile;
-   V p=edge(x+r(-1.41,2.51),u);p.z=.127f+.25f*h;
-   float d=r(.14,.781)*pile;
-   if(d<.024)continue;
-   Col debris=Concrete|tint(0x948c80,r(.61,1.26));
-   if(j%4==0){
-    V l=dir(hash01(517*i+j)*tau)+Z*(hash01(347*i+j)-.5f);
-    V w=unit(cross(l,Z));
-    m.obox(p,l*(d*2.24f),w*(d*1.14f),cross(w,l)*(d*.42f),debris);
-   }else m.ball(p,{d*1.52f,d,d*(.39f+h*.62f)},debris,6,4,.63,r.i);
-   if(j%7==0){
-    V last=p;for(int k=1;k<5;k++){
-     V q=p+V{r(-.21,.21)+.29f*k,r(-.15,.15)+.13f*k,sinf(float(k)*.64f)*r(.56f,.81f)}*pile;
-     m.tube(last,q,.022,0x534a41,4);last=q;
-    }
+  float pile=cleared(day,i);
+  spoil(m,i,x,pile,day);
+  if(pile<.31)for(float side:{-1.f,1.f}){
+   V f=unit(q-g),w=cross(Z,f);
+   for(int j=0;j<18;j++){
+    V at=g+f*(j*.25f)+w*(side*1.27f)+Z*.022;
+    m.rect(at,f*.121,w*.657,Dirt|0x726654);
    }
   }
  }
- if(day>3.5&&day<6.72){
+ if(day>1.67&&day<6.72){
   float f=step(day,3.5,6.72);
   for(int j=0;j<2;j++){
    V p=path((j?-58:82)+(j?22:-22)*f);p.z=.21;
@@ -361,12 +542,8 @@ void siteworks(Scene&m){
   excavator(m,{6+u*39,21.7f-23*u,.092},-1.87f+.48f*sinf(day*3),day*10.45f,0x197976);
   excavator(m,{-28-21*u,5.12f-14*u,.05},1.54f+day*.41f,day*9.44f);
   for(int j=0;j<2;j++){
-   V p{-43.f+76*j,23.f-9*j,.054};V b=p+Z*3.33;
-   V u=dir(j?4.15f:-.89f);
-   m.box(p+Z*.93,{3.1,7.72,1.76},0x354947);m.box(p+Z*2.03,{2.74,3.3,1.45},0xe89636);
-   V tip=b+u*15+Z*(22+3*sinf(day*2));
-   m.beam(b,mix(b,tip,.64f),.8,0xa62d22);m.beam(mix(b,tip,.6f),tip,.56,0x4b4947);
-   m.tube(tip,tip-Z*(11+3*cosf(day)),.039,0x3d3833,5);
+   V p{-43.f+76*j,23.f-9*j,.054};
+   mobileCrane(m,p,(j?4.15f:-.89f)+.078f*sinf(day*3.13f+j),day);
   }
  }
 }
@@ -379,12 +556,26 @@ void bridge(Scene&m){
   float x=-110+4*i,xx=x+4;
   float arrive=1976.25f+.93f*abs(x-30)/145;
   float gone=removal(x);
-  if(i%5==1&&t>=arrive-.24&&day<min(6.83f,gone+.88f)&&path(x).z>2.5){
+  if(i%5==1&&t>=arrive-.24&&day<min(6.83f,gone+(i==26?1.85f:1.18f))&&path(x).z>2.5){
    V a=edge(x== -6?-2.f:x,0,-1.3),b=a;b.z=.03;
    V u=unit(cross(Z,edge(xx,0)-edge(x,0)));
    m.obox((a+b)*.5,u*4.54,cross(u,Z)*1.67,a-b,cement);
    m.obox(a,u*11.5,cross(u,Z)*2.1,Z*.92,cement);
    for(int j:{-1,1})m.beam(a+u*(5.4*j),a+u*(2.45*j)-Z*1.84,1.72,cement,.84);
+  }
+  if(i==26&&day>gone&&day<gone+1.85f){
+   V d=unit(path(1)-path(-5)),s=cross(d,Z),c=path(-2);
+   m.obox(c-Z*.441,d*3.31,s*12.033,Z*.78,Concrete|0x969089);
+   m.obox(c-Z*.089,d*3.36,s*12.114,Z*.18,road);
+   for(int k:{1,-1})broken(m,c+d*(k*1.52),s,d*k,536+k,11.94);
+   V q=c-Z*1.105-s*4.186;
+   for(float k:{1.f,-1.f}){
+    V a=q+d*k;a.z=.11;
+    for(int t=0;t<4;t++){
+     m.beam(a+Z*(1.83*t),a+Z*(1.83*(t+1)),.211,Steel|0x603126);
+     m.beam(a+Z*(1.83*t),a-d*(2*k)+Z*(1.83*(t+1)),.091,Steel|0x754536);
+    }
+   }
   }
   if(t<arrive||day>gone)continue;
   for(int s:{-1,1})if(day>removal(x+4*s)){
@@ -395,13 +586,30 @@ void bridge(Scene&m){
   };
   for(int side:{-1,1}){
    ribbon(0,side*4.94,-1.94,-1.94,cement);ribbon(side*4.94,side*6.2,-1.94,-.61,cement);ribbon(side*6.2,side*8,-.61,-.37,cement);
-   ribbon(side*8,side*8,-.38,.48,cement);ribbon(side*8,side*7.53,.48,.48,cement);ribbon(side*7.53,side*7.53,.48,0,cement);
+   ribbon(side*8,side*8,-.38,.48,cement);ribbon(side*8,side*7.53,.48,.48,(44u<<24)|0xb4b3a8);
+   ribbon(side*7.53,side*7.53,.48,0,(44u<<24)|0x97958d);
    if(t>arrive+.21){m.tube(edge(x,side*7.75,.82),edge(xx,side*7.75,.82),.075,iron,7);
-    m.beam(edge(x,side*7.75,.45),edge(x,side*7.75,.84),.11,iron);}
+    m.beam(edge(x,side*7.75,.45),edge(x,side*7.75,.84),.11,iron);
+    m.beam(edge(x-.17,side*7.75,.503),edge(x+.171,side*7.75,.503),.326,0x665f53,.066);
+    for(int j=0;j<2;j++){
+     float at=x+j*2;
+     m.beam(edge(at,side*7.53,.04),edge(at,side*7.53,.493),.031,0x605e58);
+     m.beam(edge(at,side*7.51,.317),edge(at+.196,side*7.51,.317),.053,i%3?0xd2bf91:0xad7542,.089);
+    }
+   }
    if(t>1977.76){
     ribbon(side*.13,side*.22,.012,.012,0xe9bd57);
     ribbon(side*7.16,side*7.27,.012,.012,white);
     if(i%2)ribbon(side*3.55,side*3.67,.012,.012,white);
+    if(i==25||i==33||i==41){
+     for(float offset:{1.82f,5.41f}){
+      V f=path(x+1)-path(x),u=unit(f)*side,v=unit(cross(Z,u));
+      V q=edge(x+2,side*offset,.023);
+      Col stripe=(45u<<24)|0xdbd7c6;
+      m.rect(q-u*.37,u*2.34,v*.227,stripe);
+      m.tri(q+u*1.55,q+u*.597-v*.543,q+u*.597+v*.543,stripe);
+     }
+    }
    }
   }
   ribbon(-7.69,7.69,0,0,t>arrive+.14?road:cement);
@@ -437,6 +645,210 @@ void rickshaw(Mesh&m,V p,float a){
   m.quad(hood(i)-v*.568,hood(i)+v*.568,hood(i+1)+v*.568,hood(i+1)-v*.568,fabric);
  }
 }
+// Telephone and distribution lines visible in the late 1930s views.
+// Distances and the handover to concrete posts are estimates.
+void utility(Scene&m,V origin,V axis,int count,int first,float height){
+ V lateral=cross(Z,axis);
+ for(int i=0;i<count;i++){
+  bool concrete=m.year>1956.1+hash01(i+first)*13;
+  float h=height+.59f*hash01(i*112+first);
+  V p=origin+axis*(i*22.5f),top=p+Z*h;
+  Col wood=concrete?Concrete|0x958d7d:Bark|0x493e30;
+  m.tube(p,top,concrete?.164:.142,wood,10,.093,true);
+  if(!concrete){
+   for(float z:{.63f,.80f,h-1.12f,h-.33f})m.tube(p+Z*z,p+Z*(z+.071),z>1?.116:.151,0x343331,9);
+   m.tube(p+Z*1.09,p+Z*2.789,.15,Plaster|0xbeb09b,10,.136);
+  }
+  for(int layer=0;layer<2;layer++){
+   float wid=layer?.748f:.953f;
+   V crossbar=top-Z*(.412+layer*.865);
+   m.beam(crossbar-lateral*wid,crossbar+lateral*wid,.095,wood,.107);
+   for(float s:{-1.f,1.f})m.beam(crossbar-Z*.477,crossbar+lateral*(s*wid*.65),.037,iron);
+   for(int k=0;k<(layer?2:4);k++){
+    float w=layer?k*1.06f-.53f:k*.56f-.84f;
+    V a=crossbar+lateral*w;
+    m.tube(a,a+Z*.181,.025,iron,5);
+    m.tube(a+Z*.103,a+Z*.164,.072,0xb1a78d,7,.051,true);
+    if(i+1==count||m.year<1911+layer*7)continue;
+    float dh=.59f*(hash01((i+1)*112+first)-hash01(i*112+first));
+    V last=a+Z*.165;
+    for(int j=1;j<=12;j++){
+     float f=float(j)/12;
+     V b=a+axis*(22.5*f)+Z*(.165+dh*f-(1.91+.159*k)*f*(1-f));
+     m.tube(last,b,.0088,0x292825,4);last=b;
+    }
+   }
+  }
+  if(m.year>1935.4&&i%2==0){
+   V q=p+Z*4.76;
+   m.beam(q,q+lateral*1.019,.085,wood);
+   m.beam(q-Z*.573,q+lateral*.83,.046,wood);
+   V tip=q+lateral*.94-Z*.145;
+   m.tube(tip,tip+Z*.124,.238,0x454a46,11,.056,true);
+   m.ball(tip-Z*.062,{.097,.097,.128},0xd8ceac,8,5);
+  }
+ }
+}
+void palm(Scene&m,V p,float h,int id){
+ Rng r{uint32_t(id*797)};
+ V top=p+Z*h+X*r(-.285,.26);
+ m.tube(p,top,.159,Bark|0x75634f,9,.125);
+ for(float z=.22;z<h;z+=.218){
+  V q=mix(p,top,z/h);
+  m.tube(q,q+Z*.033,.158f-.029f*(z/h),Bark|0x574936,8);
+ }
+ for(int j=0;j<22;j++){
+  V u=dir(2.399f*j),v=cross(Z,u),last=top;
+  float tilt=r(.413,2.14),extent=r(.93,1.827);
+  Col c=Leaf|tint(j<6?0x715e35:0x526029,r(.674,1.187));
+  for(int k=1;k<=6;k++){
+   float f=k/6.f;
+   V q=top+u*(extent*f)+Z*((tilt-1.41f*f)*f);
+   m.tube(last,q,.025,Bark|0x696441,4,.012);
+   for(float s:{1.f,-1.f}){
+    V edge=v*(s*(.1+.36*sinf(pi*f)))-Z*.183+u*.189;
+    if(k>=2)m.quad(last,q,q+edge,last+edge*.79,c);
+   }
+   last=q;
+  }
+ }
+}
+void bicycle(Scene&m,V p,float angle,bool parked){
+ V x=dir(angle),y=cross(Z,x);
+ auto P=[&](float u,float z){return p+x*u+Z*z;};
+ Col frame=Steel|0x403c35;
+ for(float s:{-.533f,.533f}){
+  V a=P(s,.331);
+  for(int j=0;j<22;j++){
+   auto ring=[&](int i){return a+x*(.332f*cosf(tau*i/22))+Z*(.332f*sinf(tau*i/22));};
+   m.tube(ring(j),ring(j+1),.021,0x24211e,5);
+   m.beam(a,ring(j),.007,iron);
+  }
+  m.tube(a,P(s>0?.372:-.1,.871),.021,frame,6);
+  m.tube(a,P(-.017,.282),.022,frame,6);
+ }
+ m.beam(P(-.09,.82),P(.365,.811),.036,frame);
+ m.beam(P(-.1,.874),P(-.017,.282),.036,frame);
+ m.beam(P(.365,.81),P(-.017,.282),.036,frame);
+ m.beam(P(.372,.811),P(.341,1.054),.032,iron);
+ m.beam(P(.341,1.054)-y*.224,P(.341,1.054)+y*.224,.024,frame);
+ m.obox(P(-.095,.919),x*.241,y*.156,Z*.074,0x413024);
+ m.obox(P(-.514,.709),x*.383,y*.165,Z*.04,frame);
+ if(parked)m.tube(P(0,.293),P(-.041,.0)+y*.22,.014,frame,5);
+}
+void oldStreets(Scene&m,double t){
+ Rng r{23001};
+ if(t>=1905){
+  // Streets radiated from the traffic island.  A thin stone edge is visible
+  // around the north path, with a gap for the rickshaws.
+  for(int j=0;j<4;j++){
+   V u=dir(j*pi*.5f);
+   float width=9.7f+2.54f*step(t,1947.2+j*1.73,1962.9+j);
+   m.street(u*14.42+Z*.026,u*181+Z*.026,width,2,t>1962.76+j*1.94);
+  }
+  for(int j=0;j<72;j++){
+   V a=dir(j*tau/72),b=dir((j+1)*tau/72);
+   m.street(a*18.031+Z*.029,b*18.031+Z*.029,9.063,2,false);
+   if(t>1919&&abs(a.x)>.18&&abs(a.y)>.18){
+    m.beam(a*13.57+Z*.082,b*13.57+Z*.082,.231,Concrete|0x9e9483,.147);
+    if(t>1953.12+j*.131)m.beam(a*13.89+Z*.051,b*13.89+Z*.051,.073,0xdbcd9a,.025);
+   }
+  }
+  for(float s:{-1.f,1.f}){
+   for(float end:{-1.f,1.f}){
+    V a{s*2.51f,end*6.17f,.05},b{s*2.51f,end*13.21f,.05};
+    m.beam(a,b,.113,Stone|0x948571,.087);
+   }
+  }
+  if(t>1911.1)utility(m,{-12.5,-91,0},Y,10,10,8.65);
+  if(t>1917.8)utility(m,{-98.9,26.85,0},X,10,31,9.9);
+  if(t>1926.2)utility(m,{23.2,-88.4,0},Y,9,41,8.12);
+  if(t>1922&&t<1957.4){
+   for(int i=0;i<2;i++){
+    V a{i==0?-3.15f:4.29f,12.74,.06};float h=i?4.11f:6.52f;
+    m.tube(a,a+Z*h,.103,Bark|0x4e4331,8,.079,true);
+    m.tube(a+Z*(h-.177),a+Z*(h-.102),.101,0x332926,9);
+    m.tube(a+Z*2.14,a+Z*4.09,.104,Plaster|0xc9bc9e,9,.098);
+    if(!i)for(float s:{-1.f,1.f}){
+     m.tube(a+Z*(h-.34),a+X*(s*.245)+Z*(h-.34),.025,iron,6);
+     m.ball(a+X*(s*.245)+Z*(h-.276),{.047,.057,.083},0xae9a83,6,4);
+    }
+   }
+  }
+  if(t>1953){
+   for(int j=0;j<8;j++){
+    if(t<1954.19+j*1.966)continue;
+    V u=dir(j*pi*.25+.376),a=u*13.318;
+    if(t>1967.33+j*.931)m.lamp(a,j*pi*.25+.376,6.91);
+    else{
+     m.tube(a,a+Z*5.42,.088,iron,7,.047);
+     V b=a+Z*5.42;
+     m.tube(b,b+u*.671+Z*.37,.043,iron,6);
+     m.tube(b+u*.671+Z*.37,b+u*.914+Z*.292,.043,iron,6);
+     m.ball(b+u*.927+Z*.199,{.135,.135,.19},0xd7d6c7,8,5);
+    }
+   }
+  }
+ }
+ // A sparse scatter of small stones, washed-out wheel tracks and patches of soil.
+ if(t<1957.86)for(int j=0;j<887;j++){
+  V p={r(-22,22),r(6.1,39),.029};
+  float z=r(.007,.046);
+  if(t>1941.7+hash01(j)*16.1)continue;
+  m.ball(p,{z*1.52f,z,z*.44f},Dirt|tint(0x867964,r(.71,1.37)),4,3,.437,r.i);
+ }
+ if(t>=1910.2&&t<1956.41){
+  for(int j=0;j<4;j++){
+   if(j==3&&t<1929)continue;
+   bicycle(m,{-6.f+j*.616f,10.08f+j*.295f,.048},1.1f+j*.194f,true);
+  }
+ }
+ for(int j=0;j<(t<1905?5:t<1936?10:18);j++){
+  V p{r(-21.42,19.06),r(6.51,17.88),.064};
+  if(j==0)p={2.06,9.421,.068};
+  if(len(p)>12&&j%2&&t<1937)continue;
+  if(j>0&&abs(p.x)<7&&t<1937)continue;
+  m.person(p,r(0,tau),837+j);
+ }
+ if(t<1960.21){
+  Rng far{8316};
+  // Low tiled dwellings and windbreaks seen beyond the portal. Keep clear of
+  // the former wall, main streets and new post office.
+  for(int i=0;i<149;i++){
+   float a=far(0,tau),distance=far(77,219);
+   V p=dir(a)*distance;
+   float h=far(3.1,8.3),d=far(3.31,6.996);
+   if(abs(p.y)<12||abs(p.x)<7.8||t>1944.1+hash01(i+463)*15.68)continue;
+   if(i%4==1&&len(p)>134)continue;
+   Col wall=Plaster|tint(i%2?0xaa8a6b:0x887361,.793+.34*hash01(i));
+   m.box(p+Z*(h*.5),{d*2,8,h},wall);
+   for(float s:{1.f,-1.f}){
+    m.quad(p+V{-d-.36f,0,h+1.619f},p+V{d+.36f,0,h+1.619f},p+V{d+.36f,s*4.51f,h},p+V{-d-.36f,s*4.51f,h},Tile|0x594d41,35,15);
+    m.rect(p+V{0,s*4.09f,2.1},X*2.1,Z*2.9,0x453634);
+   }
+   if(i%3==1)m.tree(p+V{-d,-5.82f},h*1.469,8500+i);
+  }
+  for(int i=0;i<19;i++){
+   float x=(i%2?1.f:-1.f)*(7.6f+hash01(25+i)*6.9f);
+   if(t<1948+hash01(52+i)*8)m.tree({x,-24.f-6.83f*i,0},6.66+hash01(i+8)*4.2,9051+i);
+  }
+  for(int j=0;j<9;j++)m.tree({-51.f+j*10.9f,-157.f+8.6f*sinf(float(j)),0},9.21f+hash01(j+38)*4.76f,11674+j);
+  m.box({0,-177,3.01},{21,13,6.02},Plaster|0xab8863);
+  for(float s:{-1.f,1.f})m.quad({-11,-177,9.3},{11,-177,9.3},{11,-177.f+s*7.7f,6},{-11,-177.f+s*7.7f,6},Tile|0x4d413b,53,17);
+  // Narrow wheelways converge in the middle of the approach.
+  for(int i:{-1,1})for(int j=0;j<62;j++){
+   V a{i*.754f+.094f*sinf(j*.41f),-9.41f-j*2.32f,.041f};
+   m.rect(a,X*.159,Y*2.369,Dirt|0x988569);
+  }
+ }
+ if(t>1937.6&&t<1969.8){
+  for(float s:{-1.f,1.f})for(int i=0;i<4;i++){
+   if(t<1937.6+hash01(i)*.932||t>1963+i*2.21)continue;
+   palm(m,{s*(5.71f+i*3.45f),9.511f-.81f*i,.075},3.85f+step(t,1938.,1964.)*3.1f+hash01(i+32),122+i);
+  }
+ }
+}
+
 void historical(Scene&m){
  double t=m.year;Rng r{142};m.local(center,angle);
  for(float s:{-1.f,1.f}){
@@ -459,6 +871,7 @@ void historical(Scene&m){
    }
   }
  }
+ oldStreets(m,t);
  if(t<1948){
   for(int j=0;j<22;j++){
    float x=r(-70,70),y=r(-67,-20);if(abs(x)<10)continue;
@@ -468,34 +881,49 @@ void historical(Scene&m){
     for(float k:{-1.f,1.f})m.quad(p+V{-2.77,0,5},p+V{2.77,0,5},p+V{2.77f,k*3.76f,3.43},p+V{-2.77f,k*3.76f,3.43},Tile|0x4f4a3d,21,13);
    }
   }
-  m.rect({0,0,.012},X*5.6,Y*166,Dirt|0xbca98d);
+  m.rect({0,0,.012},X*5.6,Y*166,Dirt|0xbda784);
   for(int j=0;j<2;j++)m.rect({j*1.48f-.74f,0,.017},X*.23,Y*120,Dirt|0xa69075);
-  rickshaw(m,{-2,14,0},1.2);rickshaw(m,{5.5,9,0},.84);
-  if(t>1902)rickshaw(m,{7.1,11,0},.9);
+  if(t<1905){rickshaw(m,{-3.4,14,0},1.2);rickshaw(m,{5.5,9,0},.84);}
+  else{
+   rickshaw(m,{5.221,14.57,.051},1.482);
+   rickshaw(m,{6.941,14.33,.051},1.264);
+   if(t>1918)rickshaw(m,{8.676,13.444,.052},1.183);
+   if(t>1938)m.person({6.998,16.23,.067},1.27,879);
+  }
   // The 1934 view shows a low stack closing off the passage.
-  if(t>=1933.75&&t<1936.25)for(int j=0;j<9;j++)for(int i=0;i<7;i++){
-   V p{-2.04f+i*.652f+.291f*(j%2),5.75f,.094f+j*.155f};
-   m.ball(p,{.392,.362,.104},tint(0x796e59,.79f+.28f*hash01(i*33+j)),7,4,.169,30+j);
+  if(t>=1933.75&&t<1936.25)for(int j=0;j<11;j++)for(int i=0;i<7;i++){
+   V p{-2.04f+i*.652f+.291f*(j%2),5.75f,.094f+j*.153f};
+   m.ball(p,{.411,.364,.123},tint(0x796e59,.79f+.28f*hash01(i*33+j)),7,4,.169,30+j);
   }
  }
  if(t>=1905&&t<1976){
-  float h=3+step(t,1905,1935)*5;
+  float h=3+step(t,1905,1935)*5.69;
   for(float s:{-1.f,1.f}){
    for(int i=0;i<8;i++)m.tree({s*(10.f+i*5.3f),r(-7,7),0},h*r(.72,1.24),i*156+15*s);
-   m.tree({s*6.8f,8.2f,0},h*.88,73+int(s)*2);
+   if(t<1937.2 || t>1951.84)m.tree({s*7.299f,8.2f,0},h*.948,73+int(s)*2);
+   if(t<1938.11)m.tree({s*8.99f,9.841f,0},h*.959,3713+int(s)*3);
   }
-  for(int j=0;j<4;j++){
-   float a=j*pi*.5f;
-   V u=dir(a);m.street(u*19+Z*.068,u*88+Z*.068,11,2,t>1959);
-  }
-  for(int j=0;j<56;j++)m.street(dir(j*tau/56)*18+Z*.064,dir((j+1)*tau/56)*18+Z*.064,9,2,false);
-  if(t>1918)for(float s:{-1.f,1.f})m.lamp({s*5.51f,11.13f,0},s>0?0:pi,4.38);
+
  }
  m.local();
 }
 void traffic(Scene&m){
  double t=m.year;
- if(t<1950)return;
+ if(t<1977){
+  if(t>=1975.95){
+   for(int j=0;j<6;j++)m.car({-4.f,-45.f-9.1f*j,.058},pi*.5f,0x333e49);
+  }
+  if(t>=1937.8&&t<1975.95){
+   m.local(center,angle);
+   for(int i=0;i<10;i++){
+    if(t<1937.82+3.71*i)break;
+    float a=i*2.407f-.35f,rr=16.08f+3.21f*(i%2);
+    m.car(dir(a)*rr+Z*.046,a+(i%2?1:-1)*pi*.5f,i%3==0?0x3f4745:0x26282b);
+   }
+   m.local();
+  }
+  return;
+ }
  Col paint[]={0xf4ac22,0xd5d8d9,0x324054,0xa6a7a6,0x8a3532,0xd8d8cc,0x1f252a,0x547a91};
  if(t>1977.96&&t<demolition-.001){
   auto car=[&](float x,float r,Col c,int type=0){
@@ -534,6 +962,35 @@ void traffic(Scene&m){
    m.car({.14,28.61,.065},-.231,0x25323b,2);m.car({-7.40,30.18,.064},-.186,paint[6]);
    m.car({1.72,33.03,.06},-.265,0xedece3,2);
   }
+ }
+}
+void boulder(Scene&m,V p,V size,int key){
+ // Weathered sedimentary blocks. Correlated, low-frequency displacement
+ // retains a common silhouette across the longitude seam and both poles.
+ float a=hash01(key+94)*tau,phase=hash01(key+437)*tau;
+ V u=dir(a),v=cross(Z,u);
+ auto shape=[&](float az,float el){
+  V d=dir(az)*cosf(el)+Z*sinf(el);
+  auto soften=[](float f){return f*powf(f*f+.021f,-.127f);};
+  float k=.976f+.083f*sinf(3*d.x+phase+2.4f*d.y)*cosf(4.31f*d.z+a)
+   +.041f*sinf(5.9f*d.x-3*d.z+phase)*sinf(6*d.y+.63f*a)
+   +.022f*cosf(12*d.x+9*d.z+phase)*sinf(7*d.y+2*a);
+  return p+(u*(soften(d.x)+.121f*d.z)*size.x+v*soften(d.y)*size.y+
+       Z*(soften(d.z)-.131f*d.x+.072f*d.y)*size.z)*k;
+ };
+ auto normal=[&](float a,float b){
+  if(b<=-1.552)return -Z;
+  if(b>=1.552)return Z;
+  return unit(cross(shape(a+.022,b)-shape(a-.022,b),shape(a,b+.02)-shape(a,b-.02)));
+ };
+ Col c=weathered|tint(key%3?0x70685d:0x5e5d54,.816+.388*hash01(4*key+31));
+ int n=size.x>.55?22:14,k=n/2+2;
+ V points[24][16],normals[24][16];
+ for(int i=0;i<=n;i++)for(int j=0;j<=k;j++){
+  float a=tau*(i%n)/n,b=pi*(float(j)/k-.5f);
+  points[i][j]=shape(a,b);normals[i][j]=normal(a,b);
+  if(i&&j)m.face(points[i-1][j-1],points[i][j-1],points[i][j],points[i-1][j],c,
+                 normals[i-1][j-1],normals[i][j-1],normals[i][j],normals[i-1][j]);
  }
 }
 void landscape(Scene&m){
@@ -582,19 +1039,21 @@ void landscape(Scene&m){
    r.i=28549+419*i;float x=r(-39,-7.6),y=r(17.3,26.86);
    if(t<2017.04+.5*hash01(i))continue;
    float s=r(.17,.917);
-   m.ball({x,y,.132},{s,s*r(.44,1),s*r(.38,.93)},Dirt|tint(0x655d50,r(.7,1.42)),8,5,.7f,r.i);
+   if(i%5!=3)boulder(m,{x,y,.036},{s,s*r(.53,.93),s*r(.41,.835)},i+502);
   }
   for(int i=0;i<11;i++){
    V p{-32.4f+i*2.63f,23.49f-1.75f*sinf(i*.98f),.091};
-   if(t>2017.46)m.ball(p,{1.15f,.853f,.48f+hash01(i)*.642f},Dirt|0x61594b,9,6,.52,383+i);
+   if(t>2017.46)boulder(m,p,{1.104f,.793f,.327f+hash01(i)*.539f},383+i);
   }
   for(int i=0;i<176;i++){
    r.i=52331+593*i;float x=r(-40,-9),y=23.06f-2.7f*sinf(x*.29)+r(-1.73,1.62);
    if(t<2017.22+.35*hash01(i))continue;
    float h=r(.24,.651);V p{x,y,.085f+h*.42f};
-   m.ball(p,{h*1.27f,h,h*.65f},Leaf|tint(0x536632,r(.61,1.16)),7,5,.66,r.i);
+   m.ball(p,{h*1.21f,h*.92f,h*.61f},Leaf|tint(0x485b29,r(.61,1.16)),7,5,.49,r.i);
+   Rng sprig{r.i+219};
+   m.spray(p+Z*(h*.3f),Z,h*.998,h*.583,Spray|0x53632a,sprig,15);
    if(t>=2020||i%4==0)for(int j=0;j<22;j++){
-    V o=dir(r(0,tau))*r(.024,h);float s=r(.032,.083);
+    V o=dir(r(0,tau))*r(.024,h);float s=r(.022,.051);
     m.ball(p+o+Z*(.58*h-.31*len(o)+r(0,.132)),{s,s,s*.78f},i%5?i%2?0xc74269:0xed8d94:0xf8e9df,4,3,.51,r.i);
    }
   }
@@ -605,6 +1064,7 @@ void landscape(Scene&m){
    if(t<2016)m.tree({-19.02f+i*.65f,13.24f+i*.24f,.1},1.66f,17+i);
   }
  }
+ r.i=976142;
  for(int i=0;i<18;i++)m.tree({-86.f+9.71f*i,62.3f+2.4f*sinf(i),0},5.71f+r(0,3.12),315+i);
  for(int i=0;i<9;i++){
   m.tree({6.89f,-52.f-7.7f*i,.06},5.6f+hash01(i)*3.1f,875+i);
@@ -612,7 +1072,7 @@ void landscape(Scene&m){
  }
  for(int i=0;i<7;i++){
   m.lamp({-75.f+25*i,58.f-1.3f*i,.05},-pi*.5);
-  m.lamp({-9.f,-43.f-21*i,.07},.07);
+  m.lamp({-6.3f,-43.f-21*i,.07},.07);
  }
  if(day<0){
   V p{-10.39,25.7,.046};
@@ -637,6 +1097,28 @@ void landscape(Scene&m){
     if(int(k)%6==4) m.rect(p-normal*.5,tangent*.47,normal*.254,0x33353a);
    }
   }
+  // Approach markings, signal mast, and lighting along the opposite verge.
+  for(int j=0;j<12;j++){
+   V a{-13.83f+.064f*j,29.6f+j*.868f,.1};
+   m.rect(a,X*2.98,Y*.374,(45u<<24)|0xcfcfc6);
+  }
+  for(int j=0;j<4;j++){
+   V foot{-11.f+18.3f*j,48.7f-2.743f*j,.086};
+   m.tube(foot,foot+Z*8.312,.118,iron,9,.073);
+   for(int k=0;k<4;k++){
+    V q=foot+Z*(6.22+.62*k);
+    m.beam(q,q-Y*(1.32+k*.261)+Z*.428,.068,iron);
+    m.box(q-Y*(1.41+k*.261)+Z*.433,{.301,.678,.149},0x43464a);
+   }
+   if(j%2==0){
+    m.beam(foot+Z*5.46,foot-Y*8+Z*5.46,.124,iron);
+    for(int k=0;k<4;k++){
+     V q=foot-Y*(6.1+k*.449)+Z*5.46;
+     m.box(q,{.484,.44,.401},0x18392a);
+     m.tube(q-X*.26,q-X*.358,.153,k==3?0x52b78b:0x183032,8,-1,true);
+    }
+   }
+  }
   for(int j=0;j<9;j++)m.tree({36.23f+j*5,35.4f-j*3.29f,0},4.76f+j*.23f,132+j);
   m.rect({-36.4,8.6,.069},X*28,Y*9,Paving|0xb2b0a6);
  }
@@ -654,17 +1136,27 @@ void Scene::beimen(){
  if(year>2017.58){
   Rng r{7129};
   for(int j=0;j<19;j++){
-   V a{r(-25,27),r(-15,-10),.15};
+   V a{r(-25,27),r(-15,-10),.045};
    person(a,r(0,tau),546+j);
   }
   for(int j=0;j<11;j++){
-   V a{r(-16,15),r(10,14),.13};
+   V a{r(-16,15),r(10,14),.044};
    person(a,r(0,tau),406+j);
   }
-  for(int j=0;j<7;j++)person({r(-42,-26),r(5,10),.115},r(0,tau),211+j);
+  for(int j=0;j<7;j++)person({r(-42,-26),r(5,10),.068},r(0,tau),211+j);
  }
  if(year>demolition&&year<demolition+7./366.){
-  for(int j=0;j<8;j++)person({-23.f+3.2f*j,14.f-1.68f*j,.19f},.45f,633+j,true);
+  Rng r{1357};
+  for(int j=0;j<5;j++)person({-21.8f+r(-2,2),12.5f+r(-2,1.5),.075f},r(-.35,2.75),633+j,true);
+  for(int j=0;j<4;j++)person({r(-11,6),r(-12,-10),.061f},r(.74,2.34),677+j,true);
+  for(int j=0;j<6;j++)person({r(13,18),r(12.2,13.9),.071f},r(0,pi),753+j,true);
  }
- landscape(*this);gate(*this,year);bridge(*this);traffic(*this);siteworks(*this);
+ bool changing=year<1976||(year>2016.8&&year<2017.6);
+ int park=changing?-1:streetPeriod({demolition,demolition+55./366,2016.17,2016.21,2016.8,2017.6,2020});
+ retain(1,park,[&]{landscape(*this);});
+ retain(2,period({1939,1960}),[&]{gate(*this,year);});
+ retain(3,year>=1978&&year<demolition?0:-1,[&]{bridge(*this);});
+ int fleet=year<1977?-1:streetPeriod({1977.96,demolition-.001,2016.21,2016.27,2017.6,2020});
+ retain(4,fleet,[&]{traffic(*this);});
+ siteworks(*this);
 }

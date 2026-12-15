@@ -34,7 +34,7 @@ using Col=uint32_t;
 inline Col tint(Col c,float t){
  auto u=[&](int k){return min(255,int(((c>>k)&255)*t))<<k;};return u(0)|u(8)|u(16)|(c&0xff000000);
 }
-enum Material:Col{Plain=0,Stone=1<<24,Plaster=2<<24,Concrete=3<<24,Asphalt=4<<24,Grass=5<<24,Paving=6<<24,Glass=7<<24,Steel=8<<24,Metal=9<<24,Facade=10<<24,Curtain=11<<24,Leaf=12<<24,Net=13<<24,Dirt=14<<24,Tile=15<<24,Clad=16<<24,Post=17<<24,Bark=18<<24,Film=19<<24,Titanium=20<<24,Mall=21<<24,Veil=22<<24,Hoar=23<<24};
+enum Material:Col{Plain=0,Stone=1<<24,Plaster=2<<24,Concrete=3<<24,Asphalt=4<<24,Grass=5<<24,Paving=6<<24,Glass=7<<24,Steel=8<<24,Metal=9<<24,Facade=10<<24,Curtain=11<<24,Leaf=12<<24,Net=13<<24,Dirt=14<<24,Tile=15<<24,Clad=16<<24,Post=17<<24,Bark=18<<24,Film=19<<24,Titanium=20<<24,Mall=21<<24,Veil=22<<24,Hoar=23<<24,Spray=28<<24};
 constexpr Col cement=Concrete|0xb4b1a7,road=Asphalt|0x575559,lawn=Grass|0x859551,pave=Paving|0xb6b4ac,iron=Steel|0x84898e,glass=Glass|0x294352,white=0xe8e6df,orange=Steel|0xb54929;
 struct Vert{V p;Col c;V n;float u,v;};
 struct Mesh{
@@ -88,10 +88,66 @@ inline Camera aim(V p,V target,float fov){V d=target-p;return {p,atan2f(d.x,d.y)
 struct Scene:Mesh{
  int site=0;double year=2014.3;float shadowRange=90;V sun{-.55,.36,.88};float cloud=.28;
  const vector<V>& footprint(int)const;
- void build();void beimen();void dome();void tpac();void context();
+ // Retain complete work packages only between changes to their geometry.
+ // Deforming pieces stay in v. Record intervening ranges in their original
+ // order, so a cached frame and a cold seek have identical depth ties.
+ struct Package{
+  int site=-1,key=-1;
+  uint64_t revision=0;
+  vector<Vert> mesh;
+  V origin,ex,ey;
+ };
+ struct Span{int slot;uint32_t first,count;};
+ static constexpr int slots=20;
+ array<Package,slots> packages;
+ vector<Span> draws;
+ bool caching=false;
+ size_t cursor=0,reused=0;
+ size_t vertexCount()const{
+  size_t n=0;for(auto s:draws)n+=s.count;return n;
+ }
+ void flush(){
+  if(v.size()>cursor)draws.push_back({-1,uint32_t(cursor),uint32_t(v.size()-cursor)});
+  cursor=v.size();
+ }
+ // Distinguish both open intervals and exact instants (>, >=, <, <=).
+ int period(initializer_list<double> dates)const{
+  int k=0;
+  for(double t:dates)k+=(year>=t)+(year>t);
+  return k;
+ }
+ // Tree detail is selected relative to the surveyed camera for the date.
+ // Include lane changes, seasonal foliage and fleet turnover in street keys.
+ int streetPeriod(initializer_list<double> dates)const{
+  int props=period({1977,1977.97,1978,1991,1995,1998,2011,2013,2013.5,2014.9,2016,2016.1,2017.7,2019.2,2021.1});
+  if(site==0)props+=period({2016.08,2016.19,2017.41});
+  if(site==1)props+=period({2014.86,2014.865,2015.23,2015.31,2016.61,2018.35});
+  if(site==2)props+=period({2017.81,2020.43,2020.81,2021.03});
+  return props+period(dates);
+ }
+ template<class F> void retain(int slot,int key,F generate){
+  if(!caching||key<0){generate();return;}
+  flush();
+  Package& p=packages.at(slot);
+  if(p.site!=site||p.key!=key){
+   swap(p.mesh,v);
+   v.clear();
+   generate();
+   swap(p.mesh,v);
+   p.origin=origin;p.ex=ex;p.ey=ey;
+   p.site=site;p.key=key;
+   p.revision=++nextRevision;
+  }else{
+   origin=p.origin;ex=p.ex;ey=p.ey;reused+=p.mesh.size();
+  }
+  if(!p.mesh.empty())draws.push_back({slot,0,uint32_t(p.mesh.size())});
+ }
+ inline static uint64_t nextRevision=0;
+ void build(bool useCache=false);void northTower();void beimen();void dome();void tpac();void context();
  void person(V,float,int,bool=false);
- void tree(V,float,int);void car(V,float,Col,int type=0);void lamp(V,float,float=8);
+ void tree(V,float,int);void spray(V,V,float,float,Col,Rng&,int);void car(V,float,Col,int type=0);void lamp(V,float,float=8);
  void street(V,V,float,int,bool=true);void fence(V,V,float,Col);void crane(V,float,float,float,Col);
+ void board(V,V,V,float,Col);
  void building(vector<V>const&,float,int,Col);void scaffold(V,V,float,float,Col);
  Camera camera(int,float=-1)const;
 };

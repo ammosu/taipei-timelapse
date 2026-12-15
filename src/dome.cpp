@@ -1,4 +1,6 @@
 #include "scene.h"
+#include <ft2build.h>
+#include FT_FREETYPE_H
 namespace {
 constexpr int bays=76, rows=16;
 constexpr V pivot{18.22f,-3.73f,0};
@@ -32,6 +34,8 @@ void stadium(Scene&m){
  double y=m.year;
  if(y<start)return;
  
+ int lower=(y>2015.49&&y<2020.62)?0:y>=2021.81?1:-1;
+ m.retain(1,lower,[&]{
  // Enabling works, excavation and perimeter piles.
  for(int i=0;i<bays;i++){
   float a=angleAt(i);
@@ -90,13 +94,11 @@ void stadium(Scene&m){
   }
  }
  if(y>2013.38)m.rect(pivot+Z*.125,X*94,Y*63,Dirt|0x756354);
+ });
  if(y<2013.53)return;
- // The completed space frame remains inside the cladding. Reuse its vertices
- // when scrubbing among later dates without rebuilding the same 14,000 tubes.
- static vector<Vert> frame;
- if(y>2015.46&&!frame.empty())m.v.insert(m.v.end(),frame.begin(),frame.end());
- else{
- size_t first=m.v.size();
+ // Completed roof lattice can stay in its own GPU buffer even while the
+ // temporary supports around it are changing.
+ m.retain(2,y>2015.46?0:-1,[&]{
  // Individual outer and inner chords, radial tubes and alternating diagonal web members.
  for(int i=0;i<bays;i++){
   float a=angleAt(i);double delay=.205*(1.-cosf(a+2.19))+.04*hash01(949+i);
@@ -121,8 +123,7 @@ void stadium(Scene&m){
    }
   }
  }
- if(y>2015.46)frame.assign(m.v.begin()+first,m.v.end());
- }
+ });
  // Lifting towers for the crown and temporary horizontal transfer girders.
  if(y>2014.09&&y<2015.49)for(int i=0;i<10;i++){
   float k=i*bays/10.f;V p=mix(pivot,rim(k),.535f);
@@ -138,6 +139,78 @@ void stadium(Scene&m){
    }
   }
   m.obox(p+Z*h,d*12.7,e*2.76,Z*1.38,iron);
+ }
+}
+// Raised place name above the south entrance. Generate local glyph spans once
+// from the installed serif font, then mount on spacers in front of the fascia.
+void gateOne(Scene& m){
+ struct Run{float a,b,y;};
+ static const auto outline=[]{
+  vector<Run> spans;
+  FT_Library lib{};
+  FT_Face face{};
+  if(FT_Init_FreeType(&lib))return spans;
+  if(!FT_New_Face(lib,"/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc",3,&face)){
+   FT_Set_Pixel_Sizes(face,0,48);
+   int pen=0;
+   for(unsigned char ch:string("TAIPEI DOME")){
+    if(FT_Load_Char(face,ch,FT_LOAD_RENDER))continue;
+    auto g=face->glyph;auto& b=g->bitmap;
+    for(int j=0;j<int(b.rows);j++){
+     auto row=b.buffer+j*b.pitch;
+     for(int i=0;i<int(b.width);){
+      if(row[i]<97){i++;continue;}
+      int first=i;
+      while(i<int(b.width)&&row[i]>=97)i++;
+      float left=pen+g->bitmap_left;
+      spans.push_back({left+first,left+i,float(g->bitmap_top-j)});
+     }
+    }
+    pen+=(g->advance.x>>6)+3;
+   }
+   for(auto&t:spans){t.a-=pen*.5f;t.b-=pen*.5f;}
+   FT_Done_Face(face);
+  }
+  FT_Done_FreeType(lib);
+  return spans;
+ }();
+ constexpr float centre=54.81f;
+ V u=unit(rim(centre+.1)-rim(centre-.1)),n=cross(u,Z);
+ V base=rim(centre,-1.353);
+ for(float off:{-11.5f,-7.39f,7.39f,11.5f}){
+  V p=base+u*off-n*.45;
+  m.tube(p,p+Z*15.88,.496,Clad|0xc8c7bd,18);
+  for(int j=1;j<=8;j++)m.tube(p+Z*(j*1.82),p+Z*(j*1.82+.039),.506,iron,15);
+ }
+ m.obox(base+Z*11.8,u*24.2,n*3.4,Z*2.91,Metal|0x474744);
+ for(int i=0;i<14;i++){
+  V p=base+Z*10.417+u*((i-7)*1.76)+n*1.754;
+  m.quad(p,p+u*1.753,p+u*1.753+Z*2.816,p+Z*2.816,Clad|0x635f5b,1,3);
+  for(float z:{7.1f,13.36f}){
+   V a=p-n*1.62+Z*(z-10.417f);
+   m.quad(a,a+u*1.76,a+u*1.76+Z*3.03,a+Z*3.03,Glass|0x26343a);
+   m.beam(a,a+Z*3.12,.067,iron);
+  }
+ }
+ m.obox(base+Z*10.33,u*24.9,n*3.83,Z*.22,Clad|0xb8b7b3);
+ // Recessed doors and the projecting drop-off canopy under the sign.
+ m.obox(base+Z*6.93,u*24.34,n*5.96,Z*.32,Metal|0xa5a39e);
+ m.obox(base+n*2.94+Z*6.742,u*24.5,n*.15,Z*.214,Steel|0x363733);
+ for(int j=-5;j<5;j++){
+  V a=base+u*(j*1.441)+n*.83;
+  m.quad(a,a+u*1.441,a+u*1.441+Z*6.72,a+Z*6.72,Glass|0x1d2020);
+  m.beam(a,a+Z*6.75,.112,Metal|0xb6b5ab);
+  m.beam(a+Z*3.63,a+u*1.44+Z*3.63,.12,iron);
+  m.beam(a+n*.12+Z*.917,a+n*.12+Z*2.28,.047,white);
+  m.beam(a+n*2+Z*6.739,a+u*1.097+n*2+Z*6.739,.062,0xffebc3);
+ }
+ if(m.year<2023.78)return;
+ for(int layer=0;layer<2;layer++){
+  V start=base+n*(1.82f+layer*.261f)+Z*(10.702f+layer*.093f)+u*(layer*.118f);
+  for(auto r:outline){
+   V p=start+Z*(r.y*.055f)+u*(r.a*.056f),q=p+u*((r.b-r.a)*.056f);
+   m.quad(p-Z*.0553,q-Z*.0553,q,p,layer?0xf9f6ec:0x23242a);
+  }
  }
 }
 void panels(Scene&m){
@@ -156,7 +229,7 @@ void panels(Scene&m){
   for(int j=0;j<R;j++){
    V center=(pt(i,j)+pt(i+1,j+1))*.5f;
    float x=(center.x+4.f)/119.f,y=(center.y+3.8f)/84.f;
-   float dist=sqrtf(x*x+y*y);
+
    float noise=hash01(i*117+j*9651);
    float patch=max(abs(x*.94f+y*.29f)*.87f,abs(y*.94f-x*.29f)*1.32f);
    float order=patch+.033f*hash01(139*(i/4))+.008f*noise;
@@ -165,8 +238,14 @@ void panels(Scene&m){
    if(year<under)continue;
    V a=pt(i,j),b=pt(i+1,j),c=pt(i+1,j+1),d=pt(i,j+1);
    Col mat=year<clad?tint(0xe1e2e1,.95f+.073f*noise):tint(silver,.976f+.044f*noise);
-   float u0=1.0f*i;float span=max(.48f,3.52f*dist);
-   m.face(a,b,c,d,mat,mesh[i][j].normal,mesh[i+1][j].normal,mesh[i+1][j+1].normal,mesh[i][j+1].normal,span,1.51f,u0*span,j*1.51f);
+   // Integral bay subdivision, continuous round a ring, with stepped widths
+   // as the meridians converge. Standing seams run up the roof.
+   float span=max(1.f,roundf(4.08f*cosf((j+.5f)*pi*.5f/R)));
+   float rise=j<6?1.f:j<16?1.5f:2.f;
+   float v0=j<6?float(j):j<16?6+(j-6)*1.5f:21+(j-16)*2.f;
+   float u0=float(i)*span;
+   if(year>=clad&&j<4)mat=tint(mat,j==3?.799f:.863f);
+   m.face(a,b,c,d,mat,mesh[i][j].normal,mesh[i+1][j].normal,mesh[i+1][j+1].normal,mesh[i][j+1].normal,span,rise,u0,v0);
    if(year>clad&&(j==4||j==15||j==24)){
     V e=mesh[i][j].normal*.118f;
     m.tube(a+e,b+e,.14,Steel|0x858883,6);
@@ -187,12 +266,22 @@ void panels(Scene&m){
    if(j<4)complete=2020.8f+1.55f*delay+.057f*(4-j);
    float lo=j/12.f,hi=(j+1)/12.f;
    if(year>=complete){
-    bool window=j<4||j==5||j==8;
+    bool window=j<4||j==5||j==6||j==8||j==9;
     V a=f(i,lo,.54),b=f(i+1,lo,.54),c=f(i+1,hi,.54),d=f(i,hi,.54);
     V na=unit(cross(b-a,d-a)),nb=unit(cross(c-b,c-d));
     if(dot(na,nb)<0)nb=-nb;
     if(window){
-     m.quad(a,b,c,d,j<4?Glass|0x2d474c:Glass|0x33424b);
+     V set=unit(cross(Z,b-a))*(j>3?.375f:.03f);
+     m.quad(a+set,b+set,c+set,d+set,j<4?Glass|0x29444a:Glass|0x182125);
+     if(j==6||j==9){
+      m.quad(c+set,d+set,d,c,Metal|0x747275);
+      m.beam(c,d,.322,Clad|0xc6c4c2,.126);
+     }
+     if(j==5||j==8){
+      m.quad(a+set,b+set,b,a,Metal|0x474747);
+      m.beam(a,b,.388,Metal|0x838483,.238);
+      m.beam(a+Z*.648,b+Z*.648,.047,iron);
+     }
      for(int k=0;k<3;k++)m.beam(mix(a,b,k/3.f),mix(d,c,k/3.f),.107,iron);
      m.beam(a,b,.136,iron);
     }else{
@@ -237,14 +326,18 @@ void shopping(Scene&m){
    double date=2013.53+delay+.163*j+(i<13?.307:0);
    if(y<date)continue;
    V lower=Z*h,top=Z*k;
-   Col steel=y<2015.25?Steel|0x984123:Steel|0x8f8b80;
+   // Red oxide primer remains visible on the west return and new bays.
+   // Exposed road-facing braces already have their light protective coat.
+   bool west=a.y>-44.f && a.x<-110;
+   bool primer=west?y<2015.45+.27*hash01(i+j):y<date+.116&&j>=3;
+   Col steel=primer?Steel|0x8c4729:tint(Steel|0xb3b4ae,.866f+.188f*hash01(i*184+j));
    int bays=max(1,int(roundf(width/7.3f)));
    for(int n=0;n<bays;n++){
     V p=mix(a,b,float(n)/bays);
     if(width<1&&i%2)continue;
     V set=inside*(j<2?3.8f:1.12f);
     m.beam(p+set+lower,p+set+top,j<2?.78:.435,steel);
-    if(y>=date+.02&&y<2018.55)m.beam(p+set+top,p+set+top+inside*6.12f,.351,steel,.46);
+    if(y>=date+.02&&y<2018.55)m.beam(p+set+top,p+set+top+inside*6.12f,.351,y<2015.3&&j>1?Steel|0x89513a:steel,.46);
    }
    if(y>=date+.03){
     m.beam(a+top,b+top,.436,steel,.522);
@@ -271,8 +364,16 @@ void shopping(Scene&m){
     bool past=y>2021.57+.635*hash01(i*13+t*17);
     bool pink=hash01(i*17+t+411*j)<.178;
     Col frost=pink?0xcd919c:(hash01(i*171+t+8*j)<.42?0xa4bdb7:0xe2e3db);
-    if(j>=2&&past&&j<6)facade=Steel|tint(frost,.908f+.135f*hash01(i*41+t));
+    if(j>=2&&past&&j<6)facade=(47u<<24)|tint(frost,.866f+.182f*hash01(i*41+t));
     m.quad(p+l,q+l,q+top,p+top,facade,1,1);
+    if(j<2){
+     V rail=out*.114;
+     m.beam(p+rail+lower+Z*3.49,q+rail+lower+Z*3.49,.09,Steel|0x424342,.11);
+     if(j==0&&i%4==1){
+      V grip=p+out*.29+Z*.88+u*.17;
+      m.beam(grip,grip+Z*1.153,.047,iron);
+     }
+    }
     if(j>=2&&j!=6&&!past){
      V o=out*.068;
      m.quad(p+o+l,q+o+l,q+o+l+Z*.918,p+o+l+Z*.918,frost);
@@ -401,36 +502,62 @@ namespace {
 V avenue(float x,float offset=0,float z=.055f){return {x,-116.24f-.0381f*x+offset,z};}
 void sapling(Scene&m,V p,float h,int seed,float density){
  Rng r{(unsigned)seed+8723};
- V tip=p+V{r(-.036,.036),r(-.05,.05),.64}*h;
- Col wood=Bark|0x81725e;
- m.tube(p,tip,h*.014,wood,8,h*.008);
- m.tube(p,mix(p,tip,.152f),h*.019,Concrete|0x988b79,8,h*.0142);
- m.rect(p+Z*.014,X*1.75,Y*1.42,Dirt|0x6f6147);
+ bool young=m.year>2021.55;
+ bool winter=m.year>2014.862&&m.year<2015.242;
+ bool near=seed<=226||(seed>=325&&seed<334);
+ float stem=young?.0094f:.0134f;
+ V tip=p+V{r(-.036,.036),r(-.027,.027),young?.75f:.682f}*h;
+ Col wood=tint(Bark|(young?0xa39274:0x695e51),r(.886,1.181));
+ V notch=mix(p,tip,.558f)+dir(seed)*.068;
+ m.tube(p,notch,h*stem,wood,9,h*stem*.936);
+ m.tube(notch,tip,h*stem*.845,wood,8,h*stem*.443);
+ m.tube(p,mix(p,notch,.369f),h*stem*1.31,wood,8,h*stem);
+ m.rect(p+Z*.014,X*1.63,Y*1.34,Dirt|0x6f6147);
+ V tie=mix(p,notch,young?.821f:.634f);
+ m.tube(tie-Z*.123,tie+Z*.123,h*stem*1.27,0x393a36,8);
  for(int j=0;j<3;j++){
   V u=dir(.45+j*2.0944f);
-  m.tube(p+u*(h*.134f),mix(p,tip,.57f),.039,0x665140,5);
-  m.tube(mix(p,tip,.553f),mix(p,tip,.613f),h*.017,0x333435,7);
+  V stake=p+u*(young?.833f:1.03f);
+  m.tube(stake,tie+u*.029+Z*.069,young?.036:.043,Bark|0x7a6549,6);
+  m.tube(mix(stake,tie,.91f),mix(stake,tie,.981f),.052,0x383936,5);
  }
  float a=r(0,tau);
- for(int i=0;i<9;i++){
-  a+=2.4f;
-  V base=mix(p,tip,r(.52,.93)),u=dir(a),v=cross(u,Z);
-  V elbow=base+Z*(h*.13)+u*(h*r(.044,.121));
-  V point=elbow+Z*(h*r(.115,.277))+u*(h*r(.015,.084));
-  m.tube(base,elbow,h*.0078,wood,6,h*.0048);
-  m.tube(elbow,point,h*.005,wood,5,h*.001);
-  for(float s:{-1.f,1.f}){
-   V q=mix(elbow,point,r(.36,.77))+v*(s*h*.083)+Z*(.062*h);
-   m.tube(elbow,q,h*.0039,wood,5,.007);
-   float radius=h*r(.081,.151)*density;
-   Col c=m.year>2014.86&&m.year<2015.2?Leaf|0x786936:Leaf|0x495e2c;
-   c=tint(c,r(.72,1.375));
-   m.ball(q,{radius*.538f,radius*.572f,radius*.83f},c,6,4,.42,r.i);
-   for(int j=0;j<23;j++){
-    V n=unit(V{r(-1,1),r(-1,1),r(-1,1)});
-    V l=q+n*(r(.54,1.23)*radius);
-    V d=dir(r(0,tau))*radius*.48,e=unit(cross(d,n)+Z*.07)*radius*.56;
-    m.face(l-d-e,l+d-e,l+d+e,l-d+e,tint(c,r(.74,1.39)),n,n,n,n,2,2,3,3);
+ int count=young?8:12;
+ for(int i=0;i<count;i++){
+  a+=2.4f+r(-.194,.194);
+  float k=(i+.23f)/count;
+  V base=mix(notch,tip,k*.949f),u=dir(a),v=cross(u,Z);
+  float spread=young?r(.063,.128):r(.155,.283);
+  V elbow=base+Z*(h*r(.075,.145))+u*(h*spread*.639)+v*h*r(-.047,.047);
+  V top=elbow+Z*(h*r(.096,.227))+u*(h*spread*.317);
+  m.tube(base,elbow,h*stem*.463,wood,6,h*stem*.281);
+  m.tube(elbow,top,h*stem*.311,wood,5,h*.00116);
+  for(int j=0;j<(near?6:4);j++){
+   V q=mix(elbow,top,r(.11,.96))+v*(r(-.88,.91)*spread*h*.57)+Z*(r(.015,.129)*h)+u*r(-.3,.3)*spread*h;
+   V e=mix(elbow,q,.645f)+u*r(-.046,.058)*h;
+   m.tube(elbow,e,h*.00216,wood,4,h*.00131);
+   m.tube(e,q,h*.00142,wood,4,.0044);
+   float radius=h*r(.059,.104)*density;
+   if(young)radius*=.627;
+   if(winter)radius*=.882;
+   Col c=Spray|(winter?(j%3==0?0x59402d:i%3==1?0x825532:0x66592d):young?0x4f652e:0x526929);
+   c=tint(c,r(.742,1.279));
+   if(!winter||i%4!=1||j<3)
+    m.spray(q,unit(q-elbow),radius*(young?.82f:1.12f),radius*(young?1.695f:1.034f),c,r,near?(winter?6:12):5);
+   if(winter&&near){
+    Rng twig{r.i+821};
+    for(int k=0;k<4;k++){
+     V split=mix(elbow,q,twig(.33,.93)),tail=split+dir(twig(-pi,pi))*twig(.19,.613)+Z*twig(.192,.625);
+     m.tube(split,tail,.0082,wood,3,.0031);
+     for(int l=0;l<2;l++){
+      V t=tail+dir(twig(-pi,pi))*twig(.075,.21)+Z*twig(.065,.198);
+      m.tube(mix(split,tail,.72),t,.0039,wood,3,.0014);
+     }
+    }
+   }
+   if(near)for(int m1=0;m1<(winter?5:3);m1++){
+    V l=q+dir(a+m1*2.4f)*radius*.776+Z*r(.251,.893)*radius;
+    m.tube(e,l,.00871,wood,3,.0029);
    }
   }
  }
@@ -449,8 +576,19 @@ void hoardings(Scene&m){
   Col finish=gate&&green?Hoar|0xcaced1:color;
   float h=green?3.74f:blue?1.11f:red?2.42f:2.48f;
   if(blue){
-   m.quad(a,b,b+Z*.82,a+Z*.82,0x28517e);
-   m.quad(a+Z*.82,b+Z*.82,b+Z*1.42,a+Z*1.42,Veil|0x267776);
+   m.quad(a,b,b+Z*.82,a+Z*.82,(46u<<24)|0x28517e,3,1);
+   if(i%6==3){
+    m.board(a-Y*.104+Z*1.102,X*.945,Y*.131,.507,0x225657);
+   }
+   // Service trolleys and temporary cabinets still behind the railing.
+   if(i%4==2){
+    V cart=a+Y*4.312+Z*.459;
+    m.box(cart,{1.329,.828,.892},Steel|0xbebbac);
+    for(int j=0;j<6;j++)m.box(cart-Y*.426+Z*(.375-j*.052),{1.071,.029,.027},0x434944);
+    m.box(cart+X*.789+Z*.439,{.093,.079,1.816},iron);
+    m.tube(cart+X*.782+Z*1.287,cart+X*.782+Z*1.417,.057,0xd99b36,6,-1,true);
+   }
+   m.quad(a+Z*.82,b+Z*.82,b+Z*1.42,a+Z*1.42,(36u<<24)|0x267776,62,8);
    m.beam(a+Z*1.78,b+Z*1.78,.061,0x22605f);
    m.beam(a,a+Z*1.81,.072,0x235653);
    m.beam(a+Z*.54,b+Z*.54,.091,0x449773);
@@ -465,11 +603,15 @@ void hoardings(Scene&m){
     }
    }
    if(green&&!gate){
-    V f=a-Y*3.477,g=b-Y*3.477;
+    V f=a-Y*2.427,g=b-Y*2.427;
     m.beam(f,f+Z*4.16,.077,0xd5d5cc);
     m.beam(f+Z*4.17,g+Z*4.17,.136,cement);
     m.beam(a+Z*4.13,f+Z*4.13,.128,cement);
     m.quad(f+Z*4.24,g+Z*4.24,b+Z*4.35,a+Z*4.35,Hoar|0xbfc1ba);
+    for(int r=0;r<6;r++){
+     V u=mix(f,g,r/6.f);
+     m.beam(u+Z*4.208,u+Y*2.426+Z*4.32,.042,iron,.118);
+    }
     m.beam(a-Y*.15+Z*.86,b-Y*.15+Z*.86,.079,0xb39c37);
     m.beam(a-Y*.132+Z*.341,b-Y*.132+Z*.341,.29,0x58554d,.66);
    }
@@ -551,14 +693,14 @@ void avenues(Scene&m){
  if(y>=2013.24&&y<2016.45){
   if(y>2014.865&&y<2015.31)m.car(avenue(-89.64,3.06),pi-.038,0xf4ac22);
   else m.car(avenue(-98.52,4.22),pi-.038,0xf4ac22);
-  m.car(avenue(-79,1.89),pi-.038,0xc1c4c1,y>2014.83?1:0);
+  m.car(avenue(-79,y>2014.83?.49:1.89),pi-.038,0xc1c4c1,y>2014.83?1:0);
   for(int j=0;j<3;j++)m.car(avenue(-91+j*3.61,y>2014.865&&y<2015.31?-1.27f:2.36f-(j%2)*1.71f),pi-.038,0x424653,2);
   m.car(avenue(-82.82,4.92),pi-.038,0xf4ac22);
  }else if(y>2021.38){
-  m.car(avenue(-99.23,4.87),pi-.038,white);
-  m.car(avenue(-89.11,1.86),pi-.038,0xdadbd8);
-  m.car(avenue(-86.5,5.07),pi-.038,white);
-  m.car(avenue(-91.42,-4.83),pi-.038,0xc4c9c7);
+  m.car(avenue(-99.23,4.87),pi-.038,white,5);
+  m.car(avenue(-89.11,1.86),pi-.038,0xe4e2db,5);
+  m.car(avenue(-86.5,5.07),pi-.038,white,5);
+  m.car(avenue(-91.42,-4.83),pi-.038,0xc4c9c7,3);
  }else{
   if(y>2016.61&&y<2018.35){
    m.car(avenue(-91.86f,1.88f),pi-.038,0x202836);
@@ -568,7 +710,7 @@ void avenues(Scene&m){
   }else m.car(avenue(y<2011.8?-46.2:-84.21,y>2016?1.6:2.69),pi-.038,0x2d3840,y<2011.8?1:0);
   if(y<2016.61||y>2018.35)for(int i=0;i<4;i++)if(i!=1||y<2016)m.car(avenue(-91+i*4.74,-.91f+(i%2)*(y>2016?2.93f:3.67f)),pi-.038,0x182421,2);
  }
- m.car(avenue(-73.3,-1.43),pi-.038,0x434645);m.car(avenue(-68,-5.3),pi-.038,0x813433);
+ m.car(avenue(-73.3,-1.43),pi-.038,0x434645,5);m.car(avenue(-68,-5.3),pi-.038,0x813433);
  hoardings(m);
  if(y<2016.07||y>2021.65){
   Rng walk{3259};
@@ -641,6 +783,7 @@ void siteDetails(Scene&m){
  }else if(y<2021.81){
   // Staging areas, temporary portable offices and stacks of steel.
   for(int i=0;i<33;i++){
+   r.i=1882+63*i;
    V c=i<21?V{r(141,173),r(-83,81),.12}:V{r(-138,-99),r(-89,-58),.12};
    if(y>2020.41+hash01(63+i)*1.39)continue;
    if(i%4==0){
@@ -696,6 +839,7 @@ void siteDetails(Scene&m){
    m.obox(p+Z*6.73+n*4.57,u*14.74,n*.21,Z*.52,0x616162);
   }
  }
+ r.i=873242;
  // Historic factory grounds and the pond behind the stadium.
  m.rect({107,147,.054},X*148,Y*94,Grass|0x536439);
  m.ball({101,149,-.79},{42,28,1.04},Glass|0x354e45,42,12,.098);
@@ -713,15 +857,27 @@ void siteDetails(Scene&m){
 
 void Scene::dome(){
  local();
- cloud=year<2012.83?.44f:year<2014.88?.822f:year<2015.21?.932f:year<2018.6?.735f:year<2021.16?.32f:.086f;
  sun={-.72,-.58,.88};
  if(year<2012.29)rect({35,4,.01},X*350,Y*204,Dirt|0xaa997b);
  else rect({44,0,.01},X*366,Y*204,year<2021.72?Dirt|0xa79984:Paving|0xb8b7b0);
- stadium(*this);panels(*this);shopping(*this);
+ stadium(*this);
+ int skin=year>2022.52?2:year>=2017.1&&year<2017.645?1:year>2015.43&&year<2016.13?0:-1;
+ retain(3,skin,[&]{panels(*this);});
+ retain(4,year>2022.29?1:year>2015.88&&year<2018.1?0:-1,[&]{shopping(*this);});
+ if(year>2022.72)gateOne(*this);
+ retain(5,year>2016.1?1:-1,[&]{
  tower(*this,{204.71,-41.66},48.2,43.8,21,100,2012.77,2015.247);
  tower(*this,{192.5,33.04},23.52,50.41,20,96,2013.09,2015.35);
  tower(*this,{216.4,31.62},25.48,21.52,20,95.95,2013.24,2015.365);
  if(year>2013.44)tower(*this,{-97,219},52.4,98.6,8,38.52,2013.44,2015.29);
+ });
  cranes(*this);
- avenues(*this);horizon(*this);siteDetails(*this);
+ bool planting=year>2021.56&&year<2022.52;
+ bool removal=year>2023.39&&year<2023.83;
+ int street=streetPeriod({2011.6,2011.8,2011.97,2013,2013.24,2014.04,2014.83,2014.862,2015.242,
+    2016.07,2016.2,2016.45,2018.81,2021.38,2021.56,2021.65,2023.83});
+ retain(6,planting||removal?-1:street,[&]{avenues(*this);});
+ retain(7,year>2015.1&&year<2018.19?-1:streetPeriod({2011.24,2015.1,2018.19}),[&]{horizon(*this);});
+ bool staging=(year>=2019.06&&year<2019.89)||(year>2020.41&&year<2021.81);
+ retain(8,staging?-1:streetPeriod({2012.29,2012.45,2019.06,2021.81}),[&]{siteDetails(*this);});
 }

@@ -38,11 +38,30 @@ void central(Scene&m,double y){
     if(side==2||j<6)t+=1.67;
     if(y<t)continue;
     V p=a+delta*i+n*.63f+Z*z,q=p+delta;
-    bool blue=(y>2019.07+i*.0014+j*.014&&y<2020.13+j*.045+.12*hash01(i*15+j));
-    Col c=blue?Film|0x163a72:flute|0x17242f;
-    m.quad(p,q,q+Z*H,p+Z*H,c,1,1,i,j);
-    m.beam(p+n*.061,p+n*.061+Z*H,.091,Steel|0x5e727c);
-    m.beam(p+n*.12+Z*H,q+n*.12+Z*H,.82,Steel|0xd4d6d5,.245);
+    if(!i){
+     // Close the vertical arris where adjacent corrugations turn the corner.
+     V r=a-d*.63f+Z*z;
+     float end=j==11?H+.728f:H;
+     m.quad(r,p,p+Z*end,r+Z*end,Steel|0x485059);
+     m.beam(r+Z*H,p+Z*H,.843,iron,.193);
+    }
+    bool blue=(y>2019.502+i*.00065+j*.004+side*.007&&y<2020.046+j*.041+.183*hash01(i*15+j));
+    Col c=blue?Film|0x164c91:flute|0x12212b;
+    // A deep convex channel, interrupted by small joints at the floor slabs.
+    // Generate the silhouette, including the free top edge, in world space.
+    constexpr int ribs=8;
+    auto xy=[&](float f){return p+delta*f+n*(.128f*sinf(pi*f));};
+    auto normal=[&](float f){return unit(n-d*(.496f*cosf(pi*f)));};
+    for(int k=0;k<ribs;k++){
+     float u=float(k)/ribs,v=float(k+1)/ribs;
+     V l=xy(u),r=xy(v),nl=normal(u),nr=normal(v);
+     float size=j==11?H+.728f:H;
+     m.face(l,r,r+Z*size,l+Z*size,c,nl,nr,nr,nl,v-u,1,i+u,j);
+    }
+    m.beam(p+n*.031,p+n*.031+Z*H,.039,Steel|0x303e42);
+    m.beam(p+n*.12+Z*H,q+n*.12+Z*H,.738,Steel|0xd4d6d5,.182);
+    m.beam(p+n*.468+Z*(H-.114),q+n*.468+Z*(H-.114),.079,0x2a3339,.067);
+
    }
   }
   if(y>date+.114){
@@ -162,8 +181,8 @@ void boxTheatre(Scene&m,double y,bool south){
 void playhouse(Scene&m,double y){
  V c{39.11,0,34.05};float R=19.92;
  for(float s:{-1.f,1.f}){
-  V p{55.4f,s*6.55f,.2f},q{51.2f,s*2.24f,19};
-  if(y>2013.89)m.tube(p,mix(p,q,step(y,2013.89,2014.06)),1.16,y<2015.14?red:gray,16,.982f);
+  V p{55.4f,s*7.56f,.2f},q{50.41f,s*2.14f,19.52};
+  if(y>2013.89)m.tube(p,mix(p,q,step(y,2013.89,2014.06)),1.16,y<2015.14?red:Steel|0x494f5a,32,.958f);
  }
  if(y<2014.01)return;
  // East-facing spherical space frame. Meridians and circumferential bracing.
@@ -188,28 +207,49 @@ void playhouse(Scene&m,double y){
  }
  if(y<2014.68) return;
  if(y>=2015.43){
-  // The metal skin is cut on spherical triangles. A separate date per strip & panel.
-  int A=72,B=54;
-  for(int i=0;i<A;i++)for(int j=0;j<B;j++){
-   double at=2015.43+.86*j/B+.352*abs(i-36)/36+.082*hash01(i*B+j);
-   if(y<at)continue;
-   V p=node(float(i)*spokes/A,float(j)*bands/B,R),q=node(float(i+1)*spokes/A,float(j)*bands/B,R);
-   V u=node(float(i+1)*spokes/A,float(j+1)*bands/B,R),v=node(float(i)*spokes/A,float(j+1)*bands/B,R);
-   m.face(p,q,u,v,globe|0xd8d7d4,unit(p-c),unit(q-c),unit(u-c),unit(v-c),1,.333f,i,j/3.f);
-  }
-  // Great-circle joints through the twelve vertices of an icosahedron.
-  V ring[12]={X,-X};
+  m.retain(6,y>2016.8?0:-1,[&]{
+  // The cladding lies on one sphere.  The twenty primary gores share the
+  // exact same radius and vertices. Their local coordinates locate the thin
+  // sealant joints without offset geometry, shadow lines or depth fighting.
+  V ico[12]={X,-X};
   for(int j=0;j<10;j++){
-   float a=pi*(j+.15f)/5;ring[j+2]=X*(j%2?-.447214f:.447214f)+(Y*cosf(a)+Z*sinf(a))*.894427f;
+   float a=pi*(j+.15f)/5;
+   ico[j+2]=X*(j%2?-.4472135955f:.4472135955f)+(Y*cosf(a)+Z*sinf(a))*.894427191f;
   }
-  for(int i=0;i<12;i++)for(int j=i+1;j<12;j++){
-   if(dot(ring[i],ring[j])<.4)continue;
-   for(int k=0;k<20;k++){
-    V a=unit(mix(ring[i],ring[j],k*.05f)),b=unit(mix(ring[i],ring[j],(k+1)*.05f));
-    if(a.x<-.04||y<2015.83+.41*(a.z+1)+.06*abs(a.y))continue;
-    m.tube(c+a*(R+.037f),c+b*(R+.037f),.039,0x595451,4);
+  constexpr int strips=48;
+  struct PanelPoint{V d;float u,t;};
+  int number=0;
+  for(int i=0;i<12;i++)for(int j=i+1;j<12;j++)for(int k=j+1;k<12;k++){
+   if(min({dot(ico[i],ico[j]),dot(ico[i],ico[k]),dot(ico[j],ico[k])})<.44f)continue;
+   V a=ico[i],b=ico[j],d=ico[k];
+   // Vary the strip orientation between adjacent triangular sectors.
+   if(number%3==1)swap(a,b);
+   if(number%3==2)swap(a,d);
+   number++;
+   auto panelPoint=[&](int s,int t){
+    V ray=unit(a*float(strips-s-t)+b*float(s)+d*float(t));
+    return PanelPoint{ray,float(s)/strips,float(t)/strips};
+   };
+   auto place=[&](PanelPoint A,PanelPoint B,PanelPoint C){
+    if(max({A.d.x,B.d.x,C.d.x})<-.103f)return;
+    if(y<2016.8){
+    V n=(A.d+B.d+C.d)*(1.f/3.f);
+    float az=atan2f(n.y,max(.0f,n.x));
+    float el=asinf(clamp(n.z,-1.f,1.f));
+    double at=2015.43+.86*(.5+el/pi)+.352*abs(az)/1.69+
+       .082*hash01(int((az+1.7f)*16)*61+int((el+1.58f)*5.3f));
+    if(y<at)return;
+    }
+    for(auto q:{A,B,C})
+     m.v.push_back({m.pos(c+q.d*R),globe|0xc6c6c3,m.rot(q.d),q.u,q.t});
+   };
+   for(int s=0;s<strips;s++)for(int t=0;s+t<strips;t++){
+    auto A=panelPoint(s,t),B=panelPoint(s+1,t),C=panelPoint(s,t+1);
+    place(A,B,C);
+    if(s+t+2<=strips)place(B,panelPoint(s+1,t+1),C);
    }
   }
+  });
  }
  V points[]={{36.8,-23.9},{51.8,-23.9},{60.83,-17.5},{60.83,17.5},{51.8,23.9},{36.8,23.9}};
  for(int i=0;i<5;i++){
@@ -274,8 +314,20 @@ void avenues(Scene&m,double y){
  m.tube(roadPos(1.86,0),roadPos(1.86,0)+Z*.23,1.35,cement,14,-1,true);
  for(int i=0;i<64;i++){
   V p=roadPos(-2.61-i*1.28,-.67);
-  m.ball(p+Z*.48,{.97,.46,.212},i%14<8?Leaf|0xa63b32:Leaf|0xa07374,7,4,.44,r.i++);
-  if(i%5==3)m.ball(p+z*.84+Z*.67,{.77,.73,.65},Leaf|0x43502c,7,5,.31,r.i++);
+  m.ball(p+Z*.412,{.863,.396,.132},Leaf|0x505d28,7,4,.44,r.i++);
+  Rng blooms{8911u+i*326u};
+  for(int j=0;j<10;j++){
+   V q=p+Z*blooms(.436,.585)+x*blooms(-.676,.67)+z*blooms(-.297,.295);
+   m.spray(q,Z,.314,.241,tint(Spray|0x4f662b,blooms(.71,1.27)),blooms,4);
+   if(i<17)for(int k=0;k<4;k++){
+    V petal=q+dir(blooms(0,tau))*blooms(.062,.187)+Z*.093;
+    m.ball(petal,{.049,.051,.036},i%14<8?0xc9554b:0xd28789,4,3,.42,blooms.i++);
+   }
+  }
+  if(i%5==3){
+   ++r.i;
+   m.tree(p+z*.87+Z*.327,1.13,5110+i);
+  }
  }
  for(int i=0;i<4;i++){
   V p=roadPos(-1-24*i,0);float h=i?9.6:7.25;
@@ -285,7 +337,19 @@ void avenues(Scene&m,double y){
   for(float s:{-1.f,1.f}){
    V t=q+z*(5.21f*s);
    m.obox(t,x*.343,z*1.41,Z*.407,0x18513f);
-   m.obox(q+z*(s*2.56f),x*.085,z*2.67,Z*.81,s<0?0x205997:0x236953);
+   V panel=q+z*(s*2.762f);
+   m.obox(panel,x*.085,z*3.198,Z*.843,0x224c82);
+   if(s<0)m.board(panel,z*2.919,x*.099,.836,0x235f50);
+   if(s>0)for(int side:{-1,1})for(int lane=-2;lane<=2;lane++){
+    V start=panel+x*(.056f*side)+z*(lane*.599f)-Z*.285;
+    V joint=start+Z*.373;
+    V turn=lane==0?Z:z*(lane>0?1.f:-1.f);
+    V across=lane==0?z:Z;
+    m.beam(start,joint,.098,white);
+    m.beam(joint,joint+turn*.101,.091,white);
+    m.tri(joint+turn*.264,joint+turn*.071+across*.154,joint+turn*.071-across*.154,white);
+    if(lane<2)for(int j=0;j<4;j++)m.beam(start+z*.299+Z*(.173*j),start+z*.299+Z*(.173*j+.108),.014,white);
+   }
    for(int k=-1;k<=1;k++)m.tube(t+z*(k*.43f)+x*.171,t+z*(k*.43f)+x*.366,.148,k==1?0x56dd98:0x183032,9,-1,true);
   }
   m.obox(p+Z*3.96,x*.31,z*.33,Z*1.46,0x175045);
@@ -299,8 +363,30 @@ void avenues(Scene&m,double y){
  m.beam(roadPos(-83,16.42),roadPos(9,16.42),.31,0x9c3931,.29);
  for(int i=0;i<11;i++){
   V p=roadPos(8.91-i*8.24,17.94);float h=r(5.7f,10.31f);
-  if(i==0)h=9.34;
-  if(i==3||i==5)h=y<2021?9.7f:5.6f;
+  if(i==0){h=y<2021?13.12f:7.92f;if(y<2021)p=p-x*1.67f+z*.29f;}
+  if(i==1&&y<2020.91){
+   V trunk=p+z*1.18f;
+   m.tree(trunk,8.57,3303);
+  }
+  if(i==2&&y<2020.91){
+   V root=p-z*.55;
+   // The open, layered crown of the roadside almond.
+   Rng foliage{6917};
+   V top=root+V{.527,-.233,11.96};
+   m.tube(root,top,.159,Bark|0x796c52,9,.041);
+   for(int k=0;k<4;k++)for(int j=0;j<6;j++){
+    V v=dir(j*1.0472f+1.72f*k);
+    V base=mix(root,top,.349f+.172f*k);
+    V end=base+v*foliage(1.215,2.85)+Z*foliage(.84,1.66);
+    m.tube(base,end,.052,Bark|0x75634e,6,.014);
+    for(int l=0;l<4;l++){
+     V q=end+dir(l*1.57)*foliage(.332,.98)+Z*foliage(.111,.52);
+     m.tube(mix(base,end,.62),q,.018,Bark|0x75634e,4,.006);
+     m.spray(q,v+Z*.61,.95,.618,tint(Spray|0x65792c,foliage(.767,1.185)),foliage,10);
+    }
+   }
+  }
+  if(i==3||i==5)h=y<2021?9.26f:5.6f;
   if(i!=1&&i!=2&&i!=4)m.tree(p,h,3301+i);
   else if(y>2021)m.tree(p,h*.65f,3910+i);
   if(i%3==0)m.lamp(p,-1.57,9.41f);
@@ -309,7 +395,7 @@ void avenues(Scene&m,double y){
  for(int i=0;i<16;i++){
   V p=a+u*(i*9.62f+5.12f);
   if(i%3==0)m.lamp(p-e*12,.12,8.55);
-  if(i!=11&&i!=12&&i!=13&&i!=14)m.tree(p-e*12.6,r(5.2,9.26),4301+i);
+  if(i!=11&&i!=12&&i!=13&&i!=14)m.tree(p-e*12.6,(i==0||i==1)?(y<2021?8.52:7.44):r(5.2,9.26),4301+i);
   if(i%2==1)m.lamp(p+e*11.96,3.1,7.26);
  }
  Col cars[]={0xf4ac22,0x282932,0xe2e2df,0x919396,0x232730,0xc0c7cf,0x363944};
@@ -331,8 +417,8 @@ void avenues(Scene&m,double y){
  }
  if(y>2011.7&&y<2012.53)m.car(roadPos(3.85,-4.34),.072,0x222b78,1);
  else if(y>=2020.5){
-  m.car(roadPos(-5.7,-6.28),.072,0x121321);
-  m.car(roadPos(6.84,-7.81),.072,0xdedbd9);
+  m.car(roadPos(-4.68,-6.77),.072,0x121321,4);
+  m.car(roadPos(6.96,-6.89),.072,0xe8e7e3,3);
  }
 }
 // The school and track behind the theatre also provide scale in the aerial view.
@@ -486,9 +572,13 @@ void Scene::tpac(){
  double y=year;
  // Hold every work item between contractor shutdown and the 9 August restart.
  if(y>2016.885&&y<2017.60275)y=2016.885;
- cloud=y<2013?.807f:y<2014.96?.24f:y<2017?.93f:y<2019?.69f:.153f;
- sun={.51,-.83,1.01};
- rail(*this);avenues(*this,y);grounds(*this,y);
+ float afternoon=step(y,2019.02,2019.42)*step(y,2020.24,2019.92);
+ sun={.51f+.471f*afternoon,-.83f+1.08f*afternoon,1.01};
+ retain(1,0,[&]{rail(*this);});
+ int street=streetPeriod({2011.7,2012.53,2013,2016.2,2017.65,2020,2020.1,2020.5,2020.86,2020.91,2021});
+ retain(2,street,[&]{avenues(*this,y);});
+ int park=y>2020.52&&y<2021.12?-1:streetPeriod({2012.13,2020,2020.4,2020.5,2020.52});
+ retain(3,park,[&]{grounds(*this,y);});
  local({-15.15,-4.30,0},.158);
  if(y<2012)market(*this,y);
  if(y>2011.87&&y<2021.34){
@@ -502,7 +592,10 @@ void Scene::tpac(){
   }
  }
  if(y>=2013){
-  central(*this,y);boxTheatre(*this,y,true);boxTheatre(*this,y,false);playhouse(*this,y);
+  bool pause=y==2016.885;
+  retain(4,pause?0:y>=2021.27?1:-1,[&]{central(*this,y);});
+  retain(5,pause?0:y>=2020.56?1:-1,[&]{boxTheatre(*this,y,true);boxTheatre(*this,y,false);});
+  playhouse(*this,y);
  }
  if(y>2020.67)for(int i=0;i<42;i++)if(y>2020.67+.023*i)rect({-1,-83.5f+3.65f*i,.27},X*118,Y*3.652,i%2?Paving|0xbebdb7:Paving|0x625e59);
  local();
@@ -512,7 +605,7 @@ void Scene::tpac(){
    V p{28.77f-j*3.967f,-88.26f-j*.274f,0};
    tube(p-Y*2.54,p-Y*2.54+Z*4.24,.065,white,6);
    obox(p-Y*1.21+Z*4.14,X*4.12+Y*.282,Y*3.11,Z*.177,cement);
-   if(j%4==0)obox(p-X*1.84+Z*2.34,X*3.5+Y*.241,Y*.31,Z*2.69,j%8==0?0xbab0a2:0x535969);
+   if(j%4==0)board(p-X*1.84+Z*2.34,X*3.5+Y*.241,Y*.31,2.69,j%8==0?0xbab0a2:0x535969);
   }
   if(y<2012.32)fence({-58,-93,.16},{29,-87,.16},7.11,Net|0x32685d);
   fence({29,-88,.16},{62,66,.16},3.76,Hoar|0x3b614b);

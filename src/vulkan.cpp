@@ -28,8 +28,11 @@ struct Renderer::Impl {
  VkInstance instance{};VkPhysicalDevice gpu{};VkDevice device{};VkQueue queue{};VkPhysicalDeviceMemoryProperties memory{};
  VkCommandPool pool{};VkCommandBuffer cmd{};VkFence fence{};
  VkDescriptorSetLayout layout{};VkPipelineLayout pl{};VkDescriptorPool dp{};VkDescriptorSet set{};
- VkPipeline world{},shadow{},post{};VkSampler cmp{},linear{},nearest{};
- Buffer vertices{},pixels{};Image color{},depth{},shadows{},output{};
+ VkPipeline world{},shadow{},post{},atlas{};VkSampler cmp{},linear{},nearest{};
+ array<Buffer,Scene::slots> stable{};
+ array<uint64_t,Scene::slots> uploaded{};
+ vector<Scene::Span> draws;
+ Buffer vertices{},pixels{};Image color{},depth{},shadows{},output{},plan{},topZ{};
  int width,height;
  VkDeviceMemory alloc(VkMemoryRequirements req,VkMemoryPropertyFlags flags,VkMemoryPropertyFlags prefer=0){
   VkMemoryAllocateInfo ci{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO}; ci.allocationSize=req.size;
@@ -69,11 +72,11 @@ struct Renderer::Impl {
  VkPipeline pipeline(string name,VkFormat fmt,bool z){
   bool shade=name=="shadow",full=name=="post";
   VkPipelineShaderStageCreateInfo stages[2]{};
-  for(int j=0;j<(shade?1:2);j++){auto&s=stages[j];s.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;s.stage=j?VK_SHADER_STAGE_FRAGMENT_BIT:VK_SHADER_STAGE_VERTEX_BIT;s.module=load(name+(j?".frag":".vert"));s.pName="main";}
+  for(int j=0;j<2;j++){auto&s=stages[j];s.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;s.stage=j?VK_SHADER_STAGE_FRAGMENT_BIT:VK_SHADER_STAGE_VERTEX_BIT;s.module=load(name+(j?".frag":".vert"));s.pName="main";}
   VkVertexInputBindingDescription bind{0,sizeof(Vert),VK_VERTEX_INPUT_RATE_VERTEX};
   VkVertexInputAttributeDescription at[]={{0,0,VK_FORMAT_R32G32B32_SFLOAT,0},{1,0,VK_FORMAT_R32_UINT,12},{2,0,VK_FORMAT_R32G32B32_SFLOAT,16},{3,0,VK_FORMAT_R32G32_SFLOAT,28}};
   VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-  if(!full){vi.vertexBindingDescriptionCount=1;vi.pVertexBindingDescriptions=&bind;vi.vertexAttributeDescriptionCount=shade?1:4;vi.pVertexAttributeDescriptions=at;}
+  if(!full){vi.vertexBindingDescriptionCount=1;vi.pVertexBindingDescriptions=&bind;vi.vertexAttributeDescriptionCount=name=="map"?2:4;vi.pVertexAttributeDescriptions=at;}
   VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};ia.topology=VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
   VkPipelineViewportStateCreateInfo vs{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};vs.viewportCount=vs.scissorCount=1;
   VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};rs.lineWidth=1;rs.depthBiasEnable=shade;rs.depthBiasConstantFactor=1.5f;rs.depthBiasSlopeFactor=1.6f;
@@ -84,7 +87,7 @@ struct Renderer::Impl {
   VkDynamicState dyn[]={VK_DYNAMIC_STATE_VIEWPORT,VK_DYNAMIC_STATE_SCISSOR};
   VkPipelineDynamicStateCreateInfo dyns{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};dyns.dynamicStateCount=2;dyns.pDynamicStates=dyn;
   VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};ri.colorAttachmentCount=shade?0:1;ri.pColorAttachmentFormats=&fmt;ri.depthAttachmentFormat=z?DS:VK_FORMAT_UNDEFINED;
-  VkGraphicsPipelineCreateInfo ci{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};ci.pNext=&ri;ci.stageCount=shade?1:2;ci.pStages=stages;ci.pVertexInputState=&vi;ci.pInputAssemblyState=&ia;ci.pViewportState=&vs;ci.pRasterizationState=&rs;ci.pMultisampleState=&ms;ci.pDepthStencilState=&ds;ci.pColorBlendState=&bs;ci.pDynamicState=&dyns;ci.layout=pl;
+  VkGraphicsPipelineCreateInfo ci{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};ci.pNext=&ri;ci.stageCount=2;ci.pStages=stages;ci.pVertexInputState=&vi;ci.pInputAssemblyState=&ia;ci.pViewportState=&vs;ci.pRasterizationState=&rs;ci.pMultisampleState=&ms;ci.pDepthStencilState=&ds;ci.pColorBlendState=&bs;ci.pDynamicState=&dyns;ci.layout=pl;
   VkPipeline p;VKOK(vkCreateGraphicsPipelines(device,VK_NULL_HANDLE,1,&ci,nullptr,&p));for(auto&s:stages)if(s.module)vkDestroyShaderModule(device,s.module,nullptr);return p;
  }
  Impl(int w,int h):width(w),height(h){
@@ -104,15 +107,16 @@ struct Renderer::Impl {
   VkCommandBufferAllocateInfo ca{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};ca.commandPool=pool;ca.commandBufferCount=1;VKOK(vkAllocateCommandBuffers(device,&ca,&cmd));
   VkFenceCreateInfo fc{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};VKOK(vkCreateFence(device,&fc,nullptr,&fence));
   color=image(w,h,RGB);depth=image(w,h,DS);output=image(w,h,OUT);shadows=image(4096,4096,DS);pixels=buffer(size_t(w)*h*4,VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+  plan=image(1536,1536,RGB);topZ=image(1536,1536,DS);
   cmp=sampler(true,true);linear=sampler(false,true);nearest=sampler(false,false);
-  VkDescriptorSetLayoutBinding b[3];for(unsigned i=0;i<3;i++)b[i]={i,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr};
-  VkDescriptorSetLayoutCreateInfo dl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};dl.bindingCount=3;dl.pBindings=b;VKOK(vkCreateDescriptorSetLayout(device,&dl,nullptr,&layout));
+  VkDescriptorSetLayoutBinding b[4];for(unsigned i=0;i<4;i++)b[i]={i,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr};
+  VkDescriptorSetLayoutCreateInfo dl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};dl.bindingCount=4;dl.pBindings=b;VKOK(vkCreateDescriptorSetLayout(device,&dl,nullptr,&layout));
   VkPushConstantRange pr{STAGES,0,sizeof(Params)};VkPipelineLayoutCreateInfo lc{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};lc.setLayoutCount=1;lc.pSetLayouts=&layout;lc.pushConstantRangeCount=1;lc.pPushConstantRanges=&pr;VKOK(vkCreatePipelineLayout(device,&lc,nullptr,&pl));
-  VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,3};VkDescriptorPoolCreateInfo pc{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};pc.maxSets=1;pc.poolSizeCount=1;pc.pPoolSizes=&ps;VKOK(vkCreateDescriptorPool(device,&pc,nullptr,&dp));
+  VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,4};VkDescriptorPoolCreateInfo pc{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};pc.maxSets=1;pc.poolSizeCount=1;pc.pPoolSizes=&ps;VKOK(vkCreateDescriptorPool(device,&pc,nullptr,&dp));
   VkDescriptorSetAllocateInfo da{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};da.descriptorPool=dp;da.descriptorSetCount=1;da.pSetLayouts=&layout;VKOK(vkAllocateDescriptorSets(device,&da,&set));
-  VkDescriptorImageInfo ii[]={{cmp,shadows.view,READ},{linear,color.view,READ},{nearest,depth.view,READ}};
-  VkWriteDescriptorSet wr{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};wr.dstSet=set;wr.descriptorCount=3;wr.descriptorType=ps.type;wr.pImageInfo=ii;vkUpdateDescriptorSets(device,1,&wr,0,nullptr);
-  shadow=pipeline("shadow",DS,true);world=pipeline("world",RGB,true);post=pipeline("post",OUT,false);
+  VkDescriptorImageInfo ii[]={{cmp,shadows.view,READ},{linear,color.view,READ},{nearest,depth.view,READ},{linear,plan.view,READ}};
+  VkWriteDescriptorSet wr{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};wr.dstSet=set;wr.descriptorCount=4;wr.descriptorType=ps.type;wr.pImageInfo=ii;vkUpdateDescriptorSets(device,1,&wr,0,nullptr);
+  atlas=pipeline("map",RGB,true);shadow=pipeline("shadow",DS,true);world=pipeline("world",RGB,true);post=pipeline("post",OUT,false);
  }
  void transition(Image&i,VkImageLayout to){
   VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};b.oldLayout=i.layout;b.newLayout=to;b.srcQueueFamilyIndex=b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;b.image=i.im;b.subresourceRange={i.aspect,0,1,0,1};
@@ -128,17 +132,40 @@ struct Renderer::Impl {
   if(z){transition(*z,DEPTH);az.imageView=z->view;az.imageLayout=DEPTH;az.clearValue.depthStencil.depth=c?0:1;ri.pDepthAttachment=&az;}
   vkCmdBeginRendering(cmd,&ri);vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,pipe);
   VkViewport vp{0,0,float(e.width),float(e.height),0,1};vkCmdSetViewport(cmd,0,1,&vp);vkCmdSetScissor(cmd,0,1,&ri.renderArea);
-  vkCmdDraw(cmd,count,1,0,0);vkCmdEndRendering(cmd);
+  if(pipe==post)vkCmdDraw(cmd,count,1,0,0);
+  else for(auto batch:draws){
+   auto& buffer=batch.slot<0?vertices:stable[batch.slot];
+   VkDeviceSize offset=0;
+   vkCmdBindVertexBuffers(cmd,0,1,&buffer.buf,&offset);
+   vkCmdDraw(cmd,batch.count,1,batch.first,0);
+  }
+  vkCmdEndRendering(cmd);
  }
  Frame draw(const Scene&s,Camera cam,bool update){
   size_t size=s.v.size()*sizeof(Vert);if(size>vertices.size){destroy(vertices);vertices=buffer(size+32*1024*1024,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);update=true;}
-  if(update)memcpy(vertices.ptr,s.v.data(),size);
+  if(update){
+   draws=s.draws;
+   if(size)memcpy(vertices.ptr,s.v.data(),size);
+   for(auto batch:draws){
+    int i=batch.slot;
+    if(i<0)continue;
+    auto& part=s.packages[i];
+    if(uploaded[i]==part.revision)continue;
+    size_t bytes=part.mesh.size()*sizeof(Vert);
+    if(bytes>stable[i].size){
+     destroy(stable[i]);
+     stable[i]=buffer(bytes+bytes/4+262144,VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+    }
+    memcpy(stable[i].ptr,part.mesh.data(),bytes);
+    uploaded[i]=part.revision;
+   }
+  }
   VKOK(vkResetCommandBuffer(cmd,0));VkCommandBufferBeginInfo cb{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};cb.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;VKOK(vkBeginCommandBuffer(cmd,&cb));
   V light=unit(s.sun),sx=unit(cross(Z,light)),f=cam.forward(),r=cam.right();float fy=tanf(cam.fov*rad*.5f);
-  Params p{cam.p,fy*width/height,r,fy,cross(r,f),cam.p.z>90?.000228f:.00079f,f,float(s.year),light,s.shadowRange,sx,float(width),cross(light,sx),float(height),{0,0,12},s.cloud};
+  Params p{cam.p,fy*width/height,r,fy,cross(r,f),cam.p.z>90?.000292f:.000661f,f,float(s.year),light,s.shadowRange,sx,float(width),cross(light,sx),float(height),{0,0,12},s.cloud};
   vkCmdPushConstants(cmd,pl,STAGES,0,sizeof p,&p);vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_GRAPHICS,pl,0,1,&set,0,nullptr);
-  VkDeviceSize off=0;vkCmdBindVertexBuffers(cmd,0,1,&vertices.buf,&off);
-  if(update){pass(shadow,nullptr,&shadows,s.v.size());transition(shadows,READ);}
+
+  if(update){pass(atlas,&plan,&topZ,s.v.size());transition(plan,READ);pass(shadow,nullptr,&shadows,s.v.size());transition(shadows,READ);}
   pass(world,&color,&depth,s.v.size());transition(color,READ);transition(depth,READ);
   pass(post,&output,nullptr,3);transition(output,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
   VkBufferImageCopy copy{};copy.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};copy.imageExtent={unsigned(width),unsigned(height),1};
@@ -148,9 +175,9 @@ struct Renderer::Impl {
   return {width,height,(unsigned char*)pixels.ptr};
  }
  ~Impl(){
-  vkDeviceWaitIdle(device);destroy(vertices);destroy(pixels);
-  for(auto i:{color,depth,shadows,output}){vkDestroyImageView(device,i.view,nullptr);vkDestroyImage(device,i.im,nullptr);vkFreeMemory(device,i.mem,nullptr);}
-  for(auto p:{world,shadow,post})vkDestroyPipeline(device,p,nullptr);
+  vkDeviceWaitIdle(device);destroy(vertices);destroy(pixels);for(auto& b:stable)destroy(b);
+  for(auto i:{color,depth,shadows,output,plan,topZ}){vkDestroyImageView(device,i.view,nullptr);vkDestroyImage(device,i.im,nullptr);vkFreeMemory(device,i.mem,nullptr);}
+  for(auto p:{world,shadow,post,atlas})vkDestroyPipeline(device,p,nullptr);
   for(auto s:{nearest,linear,cmp})vkDestroySampler(device,s,nullptr);
   vkDestroyDescriptorPool(device,dp,nullptr);vkDestroyPipelineLayout(device,pl,nullptr);vkDestroyDescriptorSetLayout(device,layout,nullptr);vkDestroyFence(device,fence,nullptr);vkDestroyCommandPool(device,pool,nullptr);vkDestroyDevice(device,nullptr);vkDestroyInstance(instance,nullptr);
  }

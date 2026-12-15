@@ -1,11 +1,41 @@
 #include "scene.h"
-void Scene::build(){
- v.clear();if(!v.capacity())v.reserve(3160000);local();
+void Scene::build(bool useCache){
+ caching=useCache;draws.clear();cursor=0;reused=0;
+ v.clear();if(!v.capacity())v.reserve(caching?760000:3160000);local();
  shadowRange=site==0?87:(site==1?235:176);
- cloud=site==0?(year<1960?.38:year<2013?.72:year<2016.07?.92:year<2017?.19:.23):.25;
- sun=site==0?V{.57f,-.76f,1.17f}:V{-.65f,-.47f,.97f};
- rect({0,0,-.08},X*3500,Y*3500,site==0&&year<1930?Dirt|0xb19d7a:pave);
- context();if(site==0)beimen();else if(site==1)dome();else tpac();
+ rect({0,0,-.08},X*3500,Y*3500,site==0&&year<1959.6?Dirt|0xb19c7e:pave);
+ int contextKey=site==1?period({2011.5}):0;
+ if(!site){
+  bool evolving=year>1905.6&&year<=1987;
+  contextKey=evolving?-1:period({1985,2011,2013,2015.14,2016.08,2016.19,2016.5,2017,2017.41});
+ }
+ retain(0,contextKey,[&]{context();});
+ if(site==0){
+  if(year>=2015.15)northTower();
+  beimen();
+ }else if(site==1)dome();else tpac();
+ flush();
+ // Smooth weather between the dated reference views, independent of geometry.
+ auto weather=[&](initializer_list<pair<double,float>> keys){
+  auto [a,x]=*keys.begin();
+  for(auto [b,y]:keys)if(b>a){
+   if(year<=b){float k=step(year,a,b);return mix(x,y,k*k*(3-2*k));}
+   a=b;x=y;
+  }
+  return x;
+ };
+ if(site==0){
+  cloud=weather({{1895,.33},{1934,.46},{1942,.28},{1976,.34},{2009.7,.61},{2012.37,.46},
+    {2014.29,.95},{2015.91,.75},{2016.1,.19},{2016.55,.245},{2018.95,.17},{2022.2,.28},{2025.2,.386}});
+  sun={.57f,-.76f,1.17f};
+ }else if(site==1){
+  cloud=weather({{2009.87,.47},{2012.7,.849},{2014.28,.818},{2015.04,.954},{2015.95,.731},{2017.45,.742},{2018.7,.314},{2020.706,.305},{2022.79,.029},{2023.92,.185}});
+ }else{
+  cloud=weather({{2009.28,.87},{2012.03,.73},{2014.65,.242},{2015.20,.951},{2016.45,.907},{2018.87,.64},{2019.62,.067},{2022.04,.179}});
+ }
+ float shift=.172f*sinf((year-2014.26)*.414);
+ sun.x+=shift;sun.z+=.151f*cosf((year-2014.37)*.517);
+
 }
 Camera Scene::camera(int mode,float phase)const{
  if(site==0){
