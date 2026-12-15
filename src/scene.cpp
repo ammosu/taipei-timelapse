@@ -45,6 +45,10 @@ Camera Scene::camera(int mode,float phase)const{
    if(year<1975.99||year>2016.16)return aim({13.28,46.14,year<1950?2.28f:3.46f},{1.35,1,6.02},24.8);
    return aim({6.78,29.9,1.72},{1.35,1,6.06},42);
   }
+  // No panorama exists before the viaduct. The surveyed spot sits under a
+  // farmhouse eave until 1905 and behind the street trees after that.
+  if(year<1905)return aim({-18,24,2.5},{0,0,6.5},58);
+  if(year<1975.99)return aim({8,34,2.4},{0,0,6.5},48);
   bool deck=year>=1977.97&&year<2016.08&&(year<2011||year>=2013);
   if(year>2016.19&&year<2017.41)return {{-22.8,34.28,2.62},144.8f*rad,15*rad,66};
   return {{-21.2,31,deck?11.35f:2.55f},148.5f*rad,(deck?15.f:15.1f)*rad,66};
