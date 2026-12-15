@@ -1,5 +1,7 @@
 #pragma once
 #include <cmath>
+#include <cstdlib>
+#include <type_traits>
 #include <cstdint>
 #include <array>
 #include <algorithm>
@@ -37,18 +39,65 @@ inline Col tint(Col c,float t){
 enum Material:Col{Plain=0,Stone=1<<24,Plaster=2<<24,Concrete=3<<24,Asphalt=4<<24,Grass=5<<24,Paving=6<<24,Glass=7<<24,Steel=8<<24,Metal=9<<24,Facade=10<<24,Curtain=11<<24,Leaf=12<<24,Net=13<<24,Dirt=14<<24,Tile=15<<24,Clad=16<<24,Post=17<<24,Bark=18<<24,Film=19<<24,Titanium=20<<24,Mall=21<<24,Veil=22<<24,Hoar=23<<24,Spray=28<<24};
 constexpr Col cement=Concrete|0xb4b1a7,road=Asphalt|0x575559,lawn=Grass|0x859551,pave=Paving|0xb6b4ac,iron=Steel|0x84898e,glass=Glass|0x294352,white=0xe8e6df,orange=Steel|0xb54929;
 struct Vert{V p;Col c;V n;float u,v;};
+// Stream POD vertices into reusable storage. Reserve once per primitive
+// instead of checking capacity / updating the vector cursor at each corner.
+struct Vertices {
+ static_assert(is_trivially_copyable_v<Vert> && is_trivially_destructible_v<Vert>);
+ Vert *storage=nullptr;
+ size_t count=0,cap=0;
+ Vertices()=default;
+ Vertices(const Vertices&)=delete;
+ Vertices& operator=(const Vertices&)=delete;
+ ~Vertices(){free(storage);}
+ friend void swap(Vertices& a,Vertices& b)noexcept{
+  swap(a.storage,b.storage);swap(a.count,b.count);swap(a.cap,b.cap);
+ }
+ bool empty()const{return !count;}
+ void clear(){count=0;}
+ size_t size()const{return count;}
+ size_t capacity()const{return cap;}
+ Vert* data(){return storage;}
+ const Vert* data()const{return storage;}
+ Vert* begin(){return storage;}
+ Vert* end(){return count?storage+count:storage;}
+ void reserve(size_t size){
+  if(size<=cap)return;
+  if(size>SIZE_MAX/sizeof(Vert))throw bad_alloc();
+  auto* result=static_cast<Vert*>(realloc(storage,size*sizeof(Vert)));
+  if(!result)throw bad_alloc();
+  storage=result;cap=size;
+ }
+ Vert* append(size_t n){
+  if(count+n>cap)reserve(max<size_t>(4096,max(count+n,cap+cap/2)));
+  Vert* base=storage+count;count+=n;return base;
+ }
+ void push_back(Vert p){*append(1)=p;}
+ void quad(Vert a,Vert b,Vert c,Vert d){
+  auto dst=append(6);
+  dst[0]=a;dst[1]=b;dst[2]=c;dst[3]=a;dst[4]=c;dst[5]=d;
+ }
+};
+inline V ringPoint(int i,int sides){
+ if(sides>64)return dir(i*tau/sides);
+ static const auto ring=[]{
+  array<array<V,65>,65> table{};
+  for(int n=1;n<=64;n++)for(int i=0;i<=n;i++)table[n][i]=dir(i*tau/n);
+  return table;
+ }();
+ return ring[sides][i];
+}
 struct Mesh{
- vector<Vert> v;V origin{},ex=X,ey=Y;
+ Vertices v;V origin{},ex=X,ey=Y;
  V pos(V a)const{return origin+ex*a.x+ey*a.y+Z*a.z;}
  V rot(V a)const{return ex*a.x+ey*a.y+Z*a.z;}
  void local(V o={},float a=0){origin=o;ex=dir(a);ey=cross(Z,ex);}
  void tri(V a,V b,V c,Col m){
   V n=unit(rot(cross(b-a,c-a)));
-  v.push_back({pos(a),m,n,0,0});v.push_back({pos(b),m,n,1,0});v.push_back({pos(c),m,n,1,1});
+  auto dst=v.append(3);dst[0]={pos(a),m,n,0,0};dst[1]={pos(b),m,n,1,0};dst[2]={pos(c),m,n,1,1};
  }
  void face(V a,V b,V c,V d,Col m,V na,V nb,V nc,V nd,float w=1,float h=1,float u=0,float t=0){
   Vert A{pos(a),m,rot(na),u,t},B{pos(b),m,rot(nb),w+u,t},C{pos(c),m,rot(nc),w+u,h+t},D{pos(d),m,rot(nd),u,h+t};
-  v.push_back(A);v.push_back(B);v.push_back(C);v.push_back(A);v.push_back(C);v.push_back(D);
+  v.quad(A,B,C,D);
  }
  void quad(V a,V b,V c,V d,Col m,float w=1,float h=1,float u=0,float t=0){
   V n=unit(cross(b-a,d-a));face(a,b,c,d,m,n,n,n,n,w,h,u,t);
@@ -67,12 +116,15 @@ struct Mesh{
  void tube(V a,V b,float r,Col m,int n=8,float r2=-1,bool caps=false){
   V d=unit(b-a),x=unit(cross(d,abs(d.z)<.93f?Z:Y)),y=cross(d,x),s=x;
   if(r2<0)r2=r;
-  for(int i=1;i<=n;i++){V t=x*cosf(i*tau/n)+y*sinf(i*tau/n);
+  for(int i=1;i<=n;i++){V turn=ringPoint(i,n),t=x*turn.x+y*turn.y;
    face(a+s*r,a+t*r,b+t*r2,b+s*r2,m,s,t,t,s);
    if(caps){tri(a,a+t*r,a+s*r,m);tri(b,b+s*r2,b+t*r2,m);}s=t;}
  }
  void ball(V p,V s,Col m,int n=10,int k=6,float rough=0,uint32_t seed=0){
-  auto f=[&](int i,int j){float a=i*tau/n,b=(float(j)/k-.5f)*pi;return dir(a)*cosf(b)+Z*sinf(b);};
+  auto f=[&](int i,int j){
+   V turn=ringPoint(j,k*2);
+   return ringPoint(i,n)*turn.y-Z*turn.x;
+  };
   auto g=[&](V a,int i,int j){return p+V{a.x*s.x,a.y*s.y,a.z*s.z}*(1+rough*(hash01(seed+i%n+j*n)-.5f));};
   for(int j=0;j<k;j++)for(int i=0;i<n;i++){
    V a=f(i,j),b=f(i+1,j),c=f(i+1,j+1),d=f(i,j+1);
@@ -94,11 +146,11 @@ struct Scene:Mesh{
  struct Package{
   int site=-1,key=-1;
   uint64_t revision=0;
-  vector<Vert> mesh;
+  Vertices mesh;
   V origin,ex,ey;
  };
  struct Span{int slot;uint32_t first,count;};
- static constexpr int slots=20;
+ static constexpr int slots=64;
  array<Package,slots> packages;
  vector<Span> draws;
  bool caching=false;
@@ -143,9 +195,10 @@ struct Scene:Mesh{
   if(!p.mesh.empty())draws.push_back({slot,0,uint32_t(p.mesh.size())});
  }
  inline static uint64_t nextRevision=0;
- void build(bool useCache=false);void northTower();void beimen();void dome();void tpac();void context();
- void person(V,float,int,bool=false);
+ void build(bool useCache=false);void northTower();void beimen();void dome();void tpac();void context();void district();
+ void person(V,float,int,bool=false);void digger(V,float,float);
  void tree(V,float,int);void spray(V,V,float,float,Col,Rng&,int);void car(V,float,Col,int type=0);void lamp(V,float,float=8);
+ void drain(V,V);void cover(V,float=.38f);
  void street(V,V,float,int,bool=true);void fence(V,V,float,Col);void crane(V,float,float,float,Col);
  void board(V,V,V,float,Col);
  void building(vector<V>const&,float,int,Col);void scaffold(V,V,float,float,Col);

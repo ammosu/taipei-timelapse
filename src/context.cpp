@@ -1,5 +1,8 @@
 #include "scene.h"
 #include <fstream>
+#include <map>
+#include <ft2build.h>
+#include FT_FREETYPE_H
 struct Feature{char kind;int index,n;vector<V> points;};
 static const vector<Feature>& plan(int site){
  static vector<Feature> plans[3];
@@ -16,17 +19,51 @@ const vector<V>& Scene::footprint(int index)const{
  auto& p=plan(site);for(auto& b:p)if(b.kind=='b'&&b.index==index)return b.points;
  throw runtime_error("missing plan feature");
 }
-// Painted board with a folded edge, steel divider, and a different graphic on
-// each face. No source text or brand graphics. UV encodes a count of motifs.
+// Direction plates use real typeset characters. Coalesce adjacent pixels
+// into horizontal spans once for each character, using the local TC font.
+static void wayfinding(Mesh &m,V p,V u,float size,wstring_view words){
+ static map<wchar_t,vector<array<float,4>>> spans;
+ for(size_t i=0;i<words.size();++i){
+  auto ch=words[i];
+  if(!spans.count(ch)){
+   auto &glyph=spans[ch];
+   FT_Library library;FT_Face face;
+   if(FT_Init_FreeType(&library))return;
+   if(!FT_New_Face(library,"/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",3,&face)){
+    FT_Set_Pixel_Sizes(face,0,32);
+    if(!FT_Load_Char(face,ch,FT_LOAD_RENDER)){
+     const auto &b=face->glyph->bitmap;
+     for(unsigned j=0;j<b.rows;++j)for(unsigned x=0;x<b.width;){
+      if(b.buffer[j*b.pitch+x]<88){++x;continue;}
+      unsigned first=x++;while(x<b.width&&b.buffer[j*b.pitch+x]>=88)++x;
+      glyph.push_back({(first+x-b.width*1.f)/64.f,(b.rows*.5f-j-.5f)/32.f,(x-first)/32.f,1.012f/32.f});
+     }
+    }
+    FT_Done_Face(face);
+   }
+   FT_Done_FreeType(library);
+  }
+  V center=p+u*((float(i)-.5f*(words.size()-1))*size*1.18f);
+  for(const auto &a:spans[ch])
+   m.rect(center+(u*a[0]+Z*a[1])*size,u*(a[2]*size),Z*(a[3]*size),0xfaf8ea);
+ }
+}
 void Scene::board(V p,V d,V thick,float h,Col color){
  float w=len(d);
  if(w<.02)return;
  V n=unit(thick);
  obox(p,d,thick,Z*h,Steel|0x46423f);
- float marks=clamp(roundf(w/(h*1.04f)),3.f,12.f);
+ wstring_view text=color==0xc63832?L"臺北大巨蛋":color==0x235f50?L"劍潭路":color==0x225657?L"施工中":color==0x246352?L"停車場":color==0x315851?L"出口":L"";
  for(float side:{1.f,-1.f}){
   V front=p+n*(side*(len(thick)*.5f+.022f));
-  rect(front,d*.994f,Z*(h*.958f),(37u<<24)|(color&0xffffff),marks,1.f);
+  if(text.empty())rect(front,d*.994f,Z*(h*.958f),(37u<<24)|(color&0xffffff));
+  else{
+   V right=unit(cross(Z,n))*side;
+   rect(front,d*.994f,Z*(h*.958f),color);
+   float size=min(h*.684f,w/(text.size()*1.42f));
+   wayfinding(*this,front+n*(side*.012f),right,size,text);
+   for(float t:{-1.f,1.f})rect(front+n*(side*.009f)+Z*(t*h*.415f),d*.966f,Z*(h*.023f),0xebe8d8);
+  }
  }
 }
 void Scene::building(vector<V>const&points,float h,int floors,Col c){
@@ -51,7 +88,7 @@ void Scene::building(vector<V>const&points,float h,int floors,Col c){
   int n=max(1,int(round(w/(type==17?3.35f:type==11?2.1f:2.9f))));
   if(type==10&&style==2)n=max(1,int(round(w/3.93f)));
   quad(a,b,b+top,a+top,c,n,floors);
-  tri(center+top,a+top,b+top,Concrete|0x888681);
+  tri(center+top,a+top,b+top,(49u<<24)|tint(0x918e87,.758+.386*hash01(seed+791)));
   if(near&&w>.52){
    beam(a+top,b+top,.3,cement,.5);
    if(type==17){
@@ -133,6 +170,60 @@ void Scene::building(vector<V>const&points,float h,int floors,Col c){
    }
   }
  }
+ if(site&&floors>=4&&type!=17&&len(center)<468){
+  // Only place new enclosures on usable roof space. Concave parcel
+  // centroids can lie outside the roof, hence a winding / clearance test.
+  bool inside=false;
+  float radius=24.f;
+  V edge=X;float longest=0;
+  for(size_t i=0;i<points.size();i++){
+   V a=points[i]-center,b=points[(i+1)%points.size()]-center,d=b-a;
+   if((a.y>0)!=(b.y>0)&&a.x-d.x*a.y/d.y>0)inside=!inside;
+   float length=len(d);if(length<.05)continue;
+   radius=min(radius,len(a+d*sat(-dot(a,d)/dot(d,d))));
+   if(length>longest){longest=length;edge=unit(d);}
+  }
+  if(inside&&radius>6.34){
+   Rng roof{seed+451};
+   V u=edge,v=cross(Z,u),a=center+top;
+   Col lids[]={0x908b77,0x406973,0x4c697e,0x756760,0xbabbb0,0x865349};
+   float rise=roof(2.6,4.62);
+   if(floors<9){
+    V p=a-v*(radius*.412);
+    float x=radius*roof(.94,1.32),y=radius*.537;
+    obox(p+Z*(rise*.5),u*x,v*y,Z*rise,Concrete|0x928675);
+    rect(p+Z*(rise+.129f),u*(x+.432),v*(y+.442)+Z*.179,(50u<<24)|lids[seed%6],x,y);
+    obox(p+v*(y*.508)+Z*(rise*.541),u*(x*.783),v*.213,Z*(rise*.27),Glass|0x28363b);
+    for(int j=0;j<4;j++){
+     V q=p+u*((j-1.5f)*x*.273)+v*(y*.527);
+     beam(q,q+Z*rise,.094,0x635e56);
+    }
+   }else{
+    V p=a-v*radius*.347;
+    obox(p+Z*(rise*.5),u*(radius*1.3),v*(radius*.7),Z*rise,Concrete|0x847e75);
+    for(int k=0;k<4;k++){
+     V q=p+u*((k-1.5f)*radius*.27)+Z*rise;
+     obox(q+Z*.51,u*(radius*.212),v*(radius*.436),Z*1.02,Steel|0x8d9192);
+     for(float sign:{-1.f,1.f}){
+      V base=q+Z*1.028+v*(radius*.108*sign);
+      tube(base,base+Z*.11,radius*.086,0x424340,8,-1,true);
+     }
+    }
+   }
+   V q=a+v*(radius*.559)-u*(radius*.246);
+   int count=min(4,int(radius*.231));
+   for(int i=0;i<count;i++){
+    V t=q+u*(i*2.1);
+    tube(t,t+Z*2.79,.943,(52u<<24)|0xb3b4b2,9,-1,true);
+    tube(t+Z*2.797,t+Z*3.09,.947,Metal|0x8c908d,9,.372,true);
+   }
+   if(seed%3==1){
+    V foot=a+u*(radius*.574)+v*(radius*.341);
+    beam(foot,foot+Z*6.19,.085,iron);
+    for(int k=0;k<4;k++)beam(foot+Z*(4.79+k*.35)-v*.85,foot+Z*(4.79+k*.35)+v*.85,.047,iron);
+   }
+  }
+ }
  if(floors>3&&near){
   box(center+top+Z*1.18,{4.5,5.3,2.36},cement);
   tube(center+top+X*3,center+top+X*3+Z*2.2,1.12,iron,12,-1,true);
@@ -140,6 +231,28 @@ void Scene::building(vector<V>const&points,float h,int floors,Col c){
    for(int i=0;i<3;i++)tube(center+top+X*3+Z*(.33+i*.74),center+top+X*3+Z*(.428+i*.74),1.151,Steel|0xb1ad9e,12);
    if(seed%2)box(center+top+Z*2.44,{5.36,6.217,.17},Steel|0x4a6472);
    if(seed%3==0)tube(center+top,center+top+Z*5.87,.056,iron,6);
+  }
+ }
+}
+// Cast iron grate and recessed inspection covers, in the pavement plane.
+void Scene::drain(V p,V along){
+ V x=unit(along),y=cross(Z,x);
+ rect(p+Z*.004,x*.695,y*.4,Concrete|0x776d62);
+ rect(p+Z*.006,x*.655,y*.368,0x323133);
+ for(int j=-6;j<=6;j++)rect(p+Z*.008+x*(j*.05),x*.021,y*.36,0x766f62);
+ for(int j=-1;j<=1;j++)rect(p+Z*.009+y*(j*.164),x*.657,y*.024,0x5e5a52);
+}
+void Scene::cover(V p,float radius){
+ for(int j=0;j<3;j++){
+  V a=p+Z*(j*.006f+.002f);
+  tube(a,a+Z*.006,radius*(1-.071*j),j==0?0x625a4e:j==1?0x221f1e:0x494443,24,-1,true);
+ }
+ for(int j=-3;j<4;j++){
+  float k=j*.191f;
+  float w=radius*sqrtf(.56f-k*k);
+  for(float sign:{1.f,-1.f}){
+   V a=unit(V{.51f,sign}),v=cross(Z,a);
+   rect(p+Z*.022+v*(radius*k),a*(w*2),v*.014,0x696159);
   }
  }
 }
@@ -155,12 +268,198 @@ void Scene::street(V a,V b,float w,int lanes,bool mark){
  if(!mark)return;
  for(int i=0;i<=lanes;i++){
   V p=a+s*((float(i)/lanes-.5f)*(w-.43f))+Z*.018;
-  if(!i||i==lanes)rect(p+d*.5,d,s*.124,0xd6d2bc);
-  else for(float x=0;x<l-1;x+=7)rect(p+u*(x+1.23),u*2.46,s*.136,0xdbd9ce);
+  if(!i||i==lanes)rect(p+d*.5,d,s*.124,(45u<<24)|0xd6d2bc);
+  else for(float x=0;x<l-1;x+=7)rect(p+u*(x+1.23),u*2.46,s*.136,(45u<<24)|0xdbd9ce);
  }
 }
+void Scene::district(){
+// A Taipei street block, in metres. Split the two sides of a service alley
+// into independent lots. Reserve through streets between adjacent blocks.
+// This outside ring is estimated, inland of the measured plan boundary.
+ Scene& m=*this;int age=site?1980:clamp(int(year)/5*5,1945,1980);
+ const int site=m.site;
+ const float angle=site==0?-.251f:site==1?-.038f:.157f;
+ const V u=dir(angle),v=cross(Z,u);
+ constexpr Col roof=49u<<24,sheet=50u<<24,canopy=51u<<24;
+ constexpr Col walls[]={0xa29986,0x8e8177,0xdbd7ce,0x8f5e51,0xd6baa2,0x9b9285,0xceccc3,0x999791,0xe3d5c1,0x92756c,0xa49889};
+ constexpr Col caps[]={0xbab6a4,0x97736b,0x44837d,0x46617a,0x527998,0x919594,0x926b55,0x853e39,0x777b78,0x777068};
+ // Corner offsets prevent every roof in a row from having the same edge.
+ auto put=[&](V p,V along,V normal,float w,float d,float h,Col c,Col lid,int floors){
+  V a=along*(w*.5f),b=normal*(d*.5f),top=Z*h;
+  V pts[]={p-a-b,p+a-b,p+a+b,p-a+b};
+  for(int j=0;j<4;j++){
+   V x=pts[j],y=pts[(j+1)%4];
+   int n=max(1,int(roundf(len(y-x)/3.12f)));
+   m.quad(x,y,y+top,x+top,c,n,floors);
+  }
+  m.rect(p+top,along*w,normal*d,lid,w,d);
+ };
+ // Use dates in five-year bands for the distant post-war expansion.
+ float growth=site?1.f:sat((age-1944)/35.f);
+ for(int iy=-11;iy<23;iy++)for(int ix=-14;ix<=14;ix++){
+  int index=(iy+22)*65+ix+25;
+  Rng r{uint32_t(129172*index+site*781)};
+  V p=u*(ix*84.f)+v*(iy*64.f);
+  float radius=len(p);
+  if(radius>1195||(!site&&radius<248))continue;
+  if(site==1){
+   if(p.x>299&&p.x<391&&p.y> -301&&p.y< -157)continue;
+   if(p.x>-268&&p.x<339&&p.y>-330&&p.y<320)continue;
+   if(p.y< -125&&p.x<337&&p.x>-390)continue;
+  }
+  if(site==2&&((p.x<208&&p.x>-255&&p.y>-278&&p.y<219)||(p.x>147&&p.y>37)))continue;
+  if(!site&&p.y>-.41*p.x&&p.x>0&&p.x<490&&p.y<106)continue;
+  if(p.y< -398&&p.x< -270)continue;
+  if(!site&&r()>.23f+.77f*growth)continue;
+  bool near=radius<(site==1?625.f:492.f);
+  // A continuous road surface with the kerb, bike lane and lane paint
+  // resolved by the surface shader rather than thousands of tiny quads.
+  m.rect(p-Z*.051,u*84.01,v*64.01,(48u<<24)|0x514e50,84,64);
+  bool square=r()>.833f;
+  bool towers=r()>.819f && (site||age>1971);
+  for(int row=0;row<2;row++){
+   V normal=row?v:-v,along=row?u:-u;
+   int count=near?(3+int(r(0,4))):2+int(r(0,2));
+   if(towers)count=2;
+   float x=-35.8f;
+   for(int j=0;j<count;j++){
+    float end=j==count-1?35.8f:mix(-35.8f,35.8f,(j+1.f)/count)+r(-3.4f,3.4f);
+    float w=end-x-r(.116,1.29),d=r(15.8,21.4);
+    float mid=(x+end)*.5f;x=end;
+    V q=p+along*mid+normal*(23.33f-d*.5f+r(-.84,.42));
+    V at=q;
+    if((site==1&&abs(q.y+123+.038*q.x)<31)||(site==2&&q.x>62&&q.x<137))continue;
+    if((square&&row==1&&j==0)||r()<.038){
+     m.rect(q-Z*.038,along*w,normal*d,Grass|0x536135);
+     if(near)for(int t=0;t<4;t++)m.ball(q+along*r(-w*.38f,w*.38f)+normal*r(-4,4)+Z*4,{4,3.61,4.9},canopy|0x354627,6,3,.46,index+t);
+     continue;
+    }
+    int levels=towers?int(r(8,17)):int(r(4,8));
+    if(!site)levels=max(2,int(levels*growth));
+    if(site==2&&q.x>-50&&q.y>0)levels=min(levels,6);
+    float h=levels*r(3.08,3.49)+r(.24,1.12);
+    Col wall=walls[int(r(0,11))];
+    int style=int(r(0,5));
+    Col facade=style==4?Facade:((38u+style)<<24);
+    if(towers&&r()>.68)facade=Curtain,wall=0x516470;
+    Col roofTint=tint(r()>.293?0x88857b:0x536362,r(.72,1.19));
+    put(q,along,normal,w,d,h,facade|wall,roof|roofTint,levels);
+    if(!near)continue;
+    // Rooftop stairwell, ribbed sheet-metal extensions and a spun
+    // stainless tank. Dark skirts meet the weathered roof slab.
+    at+=Z*h;
+    float rw=w*r(.48,.93),rd=d*r(.22,.57),rise=r(2.16,3.52);
+    V shed=at+normal*((d-rd)*r(-.456,.431))+along*((w-rw)*r(-.44,.44));
+    if(!towers||r()>.45){
+     Col c=caps[int(r(0,10))];
+     put(shed,along,normal,rw,rd,rise,Concrete|tint(0xa4a095,r(.63,1.07)),sheet|c,1);
+     if(r()>.54)m.rect(shed+Z*(rise+.131),along*(rw+.52),normal*(rd+.51)+Z*.226,sheet|c,rw,rd);
+    }
+    V core=at+normal*(-d*.327)+along*(w*.21);
+    if(r()>.34)put(core,along,normal,min(w*.53f,4.32f),3.15f,rise+1,Concrete|0x858079,roof|0xafa99d,1);
+    if(r()>.237){
+     V foot=at+normal*(d*.351f)-along*(w*.272f);
+     float rad=r(.72,1.14),z=r(1.74,2.92);
+     m.tube(foot,foot+Z*z,rad,(52u<<24)|0xc4c6c3,7,-1,true);
+     if(r()>.68)m.tube(foot+along*2.21f,foot+along*2.21f+Z*z,rad,(52u<<24)|0xb3b5b6,7,-1,true);
+    }
+    if(r()>.486f){
+     V base=q+normal*(d*.5f+.46f);
+     float span=min(13.f,w*.83f);
+     for(int k=1;k<levels;k++){
+      V a=base+Z*(k*h/levels);
+      m.rect(a,along*span,normal*1.18,Concrete|0x9b9283);
+      m.rect(a+normal*.57+Z*.43,along*span,Z*.823,Concrete|tint(wall,.934));
+     }
+    }
+   }
+   if(near)for(int j=-3;j<=3;j++){
+    if(r()<.34)continue;
+    V t=p+along*(j*10.7+r(-1.24,1.24))+normal*25.03;
+    if(site==1&&abs(t.y+123+.038*t.x)<25)continue;
+    if(site==2&&t.x>60&&t.x<142)continue;
+    float h=r(4.68,9.64);
+    m.beam(t,t+Z*(h*.79),.198,0x463f32);
+    V a=t+Z*(h*.74);
+    m.ball(a,{h*.44f,h*.351f,h*.38f},canopy|tint(0x395329,r(.72,1.24)),5,3,.537f,index+j);
+   }
+  }
+ }
+}
+
+// The inset light wells, double-height attic and the narrow paired windows
+// are specific to the apartment building on the west side of the market.
+static void jiantanHomes(Scene& m,const vector<V>& poly){
+ constexpr float level=3.63f,top=14*level;
+ constexpr Col ivory=(53u<<24)|0xe3e0d2, brown=(53u<<24)|0x897361;
+ V center=(poly[0]+poly[2])*.5;
+ for(int i=0;i<4;i++){
+  V a=poly[i],b=poly[(i+1)%4],d=b-a,u=unit(d),n=cross(Z,u);
+  float half=len(d)*.5;
+  V p=(a+b)*.5;
+  auto P=[&](float x,float y,float z){return p+u*x+n*y+Z*z;};
+  auto bay=[&](float x0,float x1,float recess,Col color){
+   V l=P(x0,recess,0),r=P(x1,recess,0);
+   int windows=max(2,int(roundf((x1-x0)/2.92f)));
+   m.quad(l,r,r+Z*top,l+Z*top,color,windows,14);
+   for(float x:{x0+.21f,x1-.21f})
+    m.obox(P(x,recess+.14,top*.5),u*.44,n*.317,Z*top,ivory);
+  };
+  float well=i%2?3.73f:5.15f;
+  bay(-half,-well,0,(54u<<24)|0xeeeae2);
+  bay(well,half,0,(54u<<24)|0xeeeae2);
+  bay(-well,well,-4.4,(41u<<24)|0x756558);
+  for(float side:{-1.f,1.f}){
+   m.obox(P(well*side,-2.2,top*.5),u*.22,n*4.49,Z*top,tint(ivory,.79));
+   m.obox(P((well+.732)*side,.23,top*.5),u*.512,n*.83,Z*top,ivory);
+   m.obox(P((half-.678)*side,.116,top*.5),u*.527,n*.42,Z*top,ivory);
+  }
+  for(int j=1;j<=14;j++){
+   float z=j*level;
+   if(j>=11){
+    m.obox(P(0,-2.08,z),d+n*.001,n*5.16,Z*.419,ivory);
+    if(j==11)m.obox(P(0,0,z-.386),d,n*.97,Z*.58,tint(ivory,.81));
+    if(j<14){
+     m.rect(P(0,-.27,z+level*.5),u*well*2,Z*level,Curtain|0x42525a,6,1);
+     for(int l=-3;l<=3;l++)m.obox(P(well*l/3,.061,z+level*.5),u*.319,n*.73,Z*level,j==13?brown:ivory);
+    }
+   }else{
+    m.obox(P(0,-3.7,z),u*(well*2),n*1.56,Z*.22,ivory);
+    m.rect(P(0,-2.89,z+.472),u*well*2,Z*.854,Glass|0x3c4445);
+    m.obox(P(0,-2.88,z+1),u*well*2,n*.071,Z*.094,iron);
+   }
+   if(j==13){
+    for(float side:{-1.f,1.f}){
+     float w=half-well;
+     m.obox(P((half+well)*.5f*side,.47,z+level*.51),u*w,n*.53,Z*level,brown);
+     for(int k=0;k<4;k++){
+      V q=P((well+w*(k+.5)/4)*side,.764,z+level*.51);
+      m.rect(q,u*(w*.135),Z*2.94,Glass|0x383737);
+     }
+    }
+   }
+   if(i>1||j>=12)continue;
+   float edge=half-1.07;
+   for(float s:{-1.f,1.f}){
+    V q=P(s*edge,.482,z+.619);
+    if(hash01(i*461+j*7+int(s))>.47){
+     m.obox(q,u*.968,n*.723,Z*.682,Concrete|0xccc8c2);
+     m.rect(q+n*.382,u*.67,Z*.616,(42u<<24)|0x57534d);
+    }
+    m.obox(P(s*edge,.43,z),u*2.1,n*.95,Z*.196,ivory);
+    m.obox(P(s*edge,.926,z+.9),u*2.1,n*.09,Z*.113,iron);
+   }
+  }
+  m.tri(center+Z*top,a+Z*top,b+Z*top,(49u<<24)|0x928e86);
+  m.obox(P(0,.064,top+.594),d,n*.61,Z*1.16,ivory);
+  for(int j:{-1,1})m.obox(P(j*(half-2),-.31,top+1.426),u*.31,n*.81,Z*3.21,brown);
+ }
+ m.obox(center+Z*(top+1.38),V{16,2.609},V{-3.5,21.7},Z*2.76,ivory);
+ for(int i=-2;i<3;i++)m.tube(center+X*(i*2.98)+Z*(top+2.72),center+X*(i*2.98)+Z*(top+4.94),1.12,(52u<<24)|0xb1b3ae,10,-1,true);
+}
+
 void Scene::context(){
- local();Rng rand{73};
+ local();
  auto block=[&](V p,float w,float l,float h,Col c){
   V a=X*(w*.5f),b=Y*(l*.5f);building({p-a-b,p+a-b,p+a+b,p-a+b},h,max(1,int(h/3.6f)),c);
  };
@@ -172,7 +471,8 @@ void Scene::context(){
    if(!site&&(year<1949.5+hash01(567+i)*19.3||i==44||i==52||i==48))continue;
    for(size_t j=1;j<poly.size();j++){
     auto p=poly[j-1],q=poly[j];p.z=q.z=.025f+.00031f*i;
-    street(p,q,f.n?f.n*3.25f+1.1f:6.6f,max(1,f.n),year>1962.6+hash01(i)*9.4);
+    int lanes=(!site&&(i==59||i==10))?2:f.n;
+    street(p,q,lanes?lanes*3.25f+1.1f:6.6f,max(1,lanes),year>1962.6+hash01(i)*9.4);
    }continue;
   }
   if(f.kind!='b')continue;
@@ -180,8 +480,19 @@ void Scene::context(){
   float h=levels*3.42;Col c=Facade|tint(0xc4b6a7,.71+.35*hash01(i*375));
   if(site==2){
    if(i==10||i==5||i==3)continue;
-   if(i==4){levels=14;h=51.8;c=Facade|0xc3b6a2;}
-   if(i==2||i==25){levels=4;h=14.7;}
+   if(i==4){jiantanHomes(*this,poly);continue;}
+   if(i==17||i==18||i==39||i==40){
+    levels=i==40?5:i==17?4:i==18?3:2;h=3.54*levels;
+    c=i==40?(41u<<24)|0xbdb5a4:i==17?(39u<<24)|0xe9dfcd:Facade|0xbbac9a;
+   }
+   if(i==26){h=30;levels=8;c=(54u<<24)|0xc5ad91;}
+   if(i==25){
+    block({-143.7,50.7},23.1,28.7,65.36,Curtain|0x48555c);
+    for(int j=0;j<18;j++)box({-143.7,50.7,3.84f*j},{24,29.56,.611},Concrete|0xc9c5ba);
+    box({-143.7,49.31,67.63},{17.82,20.55,4.88},Steel|0x635952);
+    continue;
+   }
+   if(i==2){levels=4;h=14.7;}
   }
   if(site==1){
    if((i>=21&&i<=26)||i==34||i==35)continue;
@@ -205,21 +516,50 @@ void Scene::context(){
    else if(i==20)continue;
    else if(i==39){
     if(year<1968)continue;
-    h=36.65;levels=10;c=Facade|0xa69983;
-    for(int j=0;j<13;j++){
+    h=36.65;levels=10;c=(39u<<24)|0xcaba97;
+    constexpr Col tile=(53u<<24)|0xc7b694;
+    // Follow the shallow curve of the old corner block. Continuous solid
+    // parapets are interrupted by enclosed loggias, cages and condenser bays.
+    for(int j=0;j<14;j++){
      V a=poly[j],b=poly[j+1],u=unit(b-a),s=cross(Z,u);
-     if(len(b-a)<.71)continue;
-     for(int k=1;k<10;k++){
-      V z=Z*(h*k/10);
-      if(year>1976&&hash01(i*33+k+114*j)>.6){
-       V p=(a+b)*.5+z+s*.39+Z*.48;
-       obox(p,u*.998,s*.57,Z*.62,0xc0bbae);
-       tube(p+s*.272,p+s*.308,.241,0x47453e,9,-1,true);
+     float w=len(b-a);
+     if(w<.51)continue;
+     bool front=j>=5&&j<13;
+     float depth=front?1.073:.53;
+     auto P=[&](float z,float d){return (a+b)*.5+Z*z+s*d;};
+     for(int k=1;k<=10;k++){
+      float z=h*k/10.f;
+      uint32_t seed=566*k+159*j;
+      float r=hash01(seed);
+      Col paint=tint(tile,.885+.212*hash01(k*393)+.051*r);
+      obox(P(z,.5*depth),u*(w+.11),s*(depth+.14),Z*.218,paint);
+      obox(P(z-.143,depth),u*(w+.128),s*.16,Z*.128,tint(paint,.71));
+      if(k==10)continue;
+      float rail=k==1?.61f:k==6?.852f:1.245f;
+      obox(P(z+.5*rail,depth),u*(w+.143),s*.193,Z*rail,paint);
+      obox(P(z+rail,depth),u*(w+.129),s*.236,Z*.069,0x777164);
+      if(front&&r>.52&&year>1976){
+       rect(P(z+2.317,depth-.094),u*w,Z*2.206,r>.76?Glass|0x766f60:Glass|0x465257);
+       for(int l=-2;l<=2;l++)obox(P(z+2.332,depth-.063)+u*(w*l*.25),u*.059,s*.091,Z*2.27,0xbdbbad);
+       obox(P(z+2.926,depth-.013),u*w,s*.099,Z*.067,0xbebcaf);
+      }
+      if(year>1976&&r<.221){
+       V p=P(z+rail+.352,depth+.216);
+       obox(p,u*.963,s*.509,Z*.674,0xc6bcab);
+       rect(p+s*.262+u*.095,u*.577,Z*.557,(42u<<24)|0x53544b);
+       obox(p-Z*.364,u*1.06,s*.686,Z*.065,iron);
       }
      }
-     obox((a+b)*.5+Z*3.36,u*len(b-a),s*1.78,Z*.54,0x524e44);
-     beam(a+s*.15,a+s*.15+Z*h,.14,0x796d5c);
+     if(j%3==2||j==13)obox(a+s*(depth*.73)+Z*(h*.5),u*.29,s*(depth*.64),Z*h,tint(tile,.822));
+     obox(P(3.242,.866),u*(w+.227),s*2.038,Z*.29,tint(tile,.93));
+     obox(a+s*1.637+Z*1.64,u*.276,s*.372,Z*3.275,tint(tile,.79));
+     rect(P(1.458,.134),u*w,Z*2.861,Glass|0x191f1e);
+     for(float f:{-.39f,.15f})obox(P(1.443,.168)+u*(w*f),u*.064,s*.098,Z*2.9,iron);
+     Col shade[]={0x8f382e,0x45535b,0x654138,0xf1d1b7,0x34423e};
+     board(P(3.393,1.93),u*(w+.064),s*.179,.891,shade[(j/2)%5]);
+     obox(P(2.77,1.448),u*(w+.048),s*1.124-Z*.375,Z*.098,shade[(j/2)%5]);
     }
+    obox({-25.4,-36.85,37.701},V{11.8,-8.5},V{2.22,3.08},Z*2.12,Steel|0x623f36);
    }else if(i==19){if(year<1973)continue;h=56;c=Facade|0xb9aba0;}
    else if(i==21){if(year<1918)continue;h=13;c=Post|0xab8264;}
    else if(year<1955+hash01(44*i)*32){
@@ -261,8 +601,22 @@ void Scene::context(){
   }
  }
  if(!site&&year>1975){
-  block({190,-82},34,35,74,Curtain|0x587083);
-  for(int i=0;i<21;i++)box({190,-82,3.65f*i},{34.43,35.41,.76},Concrete|0xd2caca);
+  // Loom of buildings beyond the Zhongxiao alignment, stepping down
+  // to the low railway frontage. Leave the approach to the gate open.
+  for(int j=0;j<10;j++){
+   V p=V{204,-31}+V{24,-6.27}*j;
+   float h=24.f+hash01(j+815)*45.f;
+   block(p,22.2,25,h,j%3?Facade|0x978e89:Curtain|0x354657);
+   box(p+Z*(h+1.71),{12,13,3.42},Steel|0x6b7173);
+  }
+  for(int i=0;i<16;i++){
+   V a{58.f+5.8f*i,31.4f-1.44f*i,.03};
+   if(i%2==0)tree(a,7.283+hash01(i)*3.5,5520+i);
+  }
+  block({190,-82},34,35,74,Curtain|0x315769);
+  box({190,-82,75.5},{32,33,2.96},Concrete|0xbac2c2);
+  box({190,-82,78.15},{22,22,2.38},Glass|0x788d99);
+  for(int i=0;i<21;i++)box({190,-82,3.65f*i},{34.43,35.41,1.23},Concrete|0xd2caca);
   block({-98,-60},27,23,42,Facade|0x8e8374);
   block({-58,-108},27,31,33,Facade|0xb49282);
   block({-78,-118},28,22,46,Facade|0x867f76);
@@ -271,7 +625,11 @@ void Scene::context(){
    box(p,{1.03,2.61,5.64},j%4==0?0xae5441:j%4==1?0x376373:j%4==2?0xdeae6a:0xa06560);
   }
   block({250,-92},40,39,114,Curtain|0x354150);
-  for(int i=0;i<32;i++)box({250,-92,3.66f*i},{40.71,39.65,.64},Concrete|0x847b75);
+  for(int i=0;i<32;i++)box({250,-92,3.66f*i},{40.71,39.65,1.01},Concrete|0xb6b8bb);
+  for(float t:{-1.f,1.f}){
+   box({250+19.926f*t,-92,62},{1.32,10.4,124},Glass|0x152439);
+   box({250,-92+19.73f*t,62},{10.4,1.362,124},Glass|0x152439);
+  }
   box({250,-92,139},{3.77,3.74,10.5},cement);tube({250,-92,144},{250,-92,152},.34,iron);
   block({250,-92},33,31,127,Curtain|0x596779);
   block({250,-92},19,17,135,Facade|0x8d8581);
@@ -306,40 +664,6 @@ void Scene::context(){
    }
   }
  }
- if(site||year>1945){
-  for(int i=0;i<235;i++){
-   float a=rand(0,tau),r=rand(site?338:268,640);
-   V p=dir(a)*r;float h=rand(18,64)*(site?1:.175+.825*step(year,1954.1+hash01(i)*14.3,1978.5+hash01(i)*6.));
-   if(!site&&year<1945.1+hash01(i+112)*13)h=0;
-   if(i%11==1&&year>1985)h*=1.66;
-   if(!site&&p.x>0&&p.y>0)h*=.31f;
-   if(!site&&p.x>0&&p.y>-p.x*.53)h*=.43f;
-   if(site==1&&p.x>226&&p.y>-139&&p.y<118)h*=.55f;
-   block(p,rand(16,44),rand(19,47),h,i%5==1?Curtain|0x485e6b:Facade|tint(0xb1a79c,rand(.7,1.14)));
-  }
- }
- // Low- and mid-rise infill outside the surveyed block. Keep the main road corridors open.
- if(site||year>=1964){
-  Rng urban{26446};
-  for(int j=-16;j<=34;j++)for(int i=-29;i<=25;i++){
-   float x=i*37+urban(-3,3),y=j*37+urban(-3,3);
-   float radius=sqrtf(x*x+y*y);
-   if(radius<(site==1?332.f:site==2?258.f:259.f)||radius>1290)continue;
-   if(site==1&&((x>0&&abs(y+123+x*.038)<34)||(x>0&&y< -120&&x<347)))continue;
-   if(site==2&&x>142&&y>0)continue;
-   if(!site&&y>-.39f*x&&x>0)continue;
-   if(y< -328&&x< -75)continue;
-   if(urban()<.18)continue;
-   float h=urban(13,54)*(site?1.:.262+.738*step(year,1964.6,1978.));if(urban()>.923f)h*=1.87;
-   float w=urban(19,32),d=urban(19,33);
-   Col c=tint(urban()<.093?Curtain|0x466071:Facade|0xb1a295,urban(.65,1.18));
-   block({x,y},w,d,h,c);
-   if(radius<740){
-    box({x+4,y-2,h+1.67f},{w*.41f,d*.44f,3.34},Concrete|0x88857d);
-    if(urban()<.37)box({x+4,y-2,h+3.64f},{w*.45f,d*.46f,.52},urban()<.5?0x536977:0x92614e);
-   }
-  }
- }
  // Two irregular ridgelines give street views a distant horizon and conceal the mesh boundary.
  for(int layer=0;layer<2;layer++){
   auto point=[&](int i){
@@ -362,7 +686,7 @@ void Scene::context(){
 void Scene::northTower(){
  const auto& poly=footprint(20);
  float h=80*step(year,2015.15,2016.48);
- Col c=year<2017.63?Net|0x9b9181:Facade|0x33343a;
+ Col c=year<2017.63?Net|0x9b9181:Curtain|0x161b25;
  if(year<2017.63){
   V core{-60.71,-44.47};
   box(core+Z*(h*.5),{8.31,7.43,h},Concrete|0x796f69);
@@ -402,9 +726,20 @@ void Scene::northTower(){
   for(size_t j=0;j<poly.size();j++){
    V a=poly[j],b=poly[(j+1)%poly.size()],d=b-a;
    if(len(d)<3)continue;
-   int n=roundf(len(d)/3.71);
-   for(int k=0;k<n;k++)beam(a+d*(float(k)/n),a+d*(float(k)/n)+Z*h,.58,0x6b6e75);
-   for(int k=2;k<25;k++)beam(a+Z*(3.07*k),b+Z*(3.07*k),.657,0x73747c,.47);
+   int n=max(1,int(roundf(len(d)/3.38)));
+   V out=unit(cross(Z,d));
+   if(dot(out,a-V{-61,-44})<0)out=-out;
+   for(int k=0;k<=n;k++){
+    V p=a+d*(float(k)/n)+out*.376;
+    obox(p+Z*(h*.5),unit(d)*.58,out*.886,Z*h,Concrete|0x55565d);
+   }
+   for(int k=1;k<=26;k++){
+    V level=Z*(h*k/26);
+    obox((a+b)*.5+level+out*.347,d,out*.794,Z*.652,Concrete|0x55555b);
+    rect((a+b)*.5+level+out*.756+Z*.282,d,Z*.069,0x82848b);
+   }
+
+
   }
  }
  for(auto&f:plan(site))if(f.kind=='b'&&f.index==20){

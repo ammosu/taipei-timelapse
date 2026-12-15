@@ -25,10 +25,13 @@ void Scene::car(V p,float angle,Col paint,int type){
  auto B=[&](float x,float y,float z,float l,float w,float h,Col c){obox(P(x,y,z),a*l,b*w,Z*h,c);};
  auto wheel=[&](float x,float y,float r){
   float s=y>0?1:-1;
-  tube(P(x,y-.156f*s,r),P(x,y+.043f*s,r),r,0x202126,14,-1,true);
-  tube(P(x,y+.046f*s,r),P(x,y+.058f*s,r),r*.639f,0x3f4144,14,-1,true);
+  int steps=far?12:24;
+  tube(P(x,y-.156f*s,r),P(x,y+.024f*s,r),r,0x202126,steps,-1,true);
+  tube(P(x,y+.024f*s,r),P(x,y+.052f*s,r),r,0x232326,steps,.907f*r,true);
+  tube(P(x,y+.052f*s,r),P(x,y+.058f*s,r),r*.639f,0x313237,steps,-1,true);
   if(len(pos(p)-camera(0).p)<39&&type!=2){
    float side=y+.06f*s;
+   tube(P(x,y+.053f*s,r),P(x,y+.056f*s,r),r*.782,0x2d2d2d,steps,r*.714,true);
    for(int k=0;k<16;k++){
     auto pt=[&](float R,int i){return P(x+R*cosf(tau*i/16),side,r+R*sinf(tau*i/16));};
     quad(pt(.584*r,k),pt(.651*r,k),pt(.651*r,k+1),pt(.584*r,k+1),Metal|0x8f9395);
@@ -124,8 +127,10 @@ void Scene::car(V p,float angle,Col paint,int type){
     B(-5.263,0,1.714,.041,2.149,.807,stripe);
     B(-5.29,0,2.472,.041,1.987,.684,Glass|0x151c21);
     B(-5.319,0,2.619,.044,1.564,.338,0x15141a);
-    for(int j=0;j<28;j++)for(int k=0;k<4;k++)if(hash01(222*j+k)>.327)
-     B(-5.345,-.668+j*.049,2.516+k*.055,.014,.026,.023,k==0?0xb62917:0xff9233);
+    for(int i=0;i<3;i++){
+     V q=P(-5.345,-.23+i*.23,2.624);
+     for(float z:{-1.f,1.f})beam(q,q-b*.093+Z*(z*.08),.038,0xee9731);
+    }
     B(-5.284,0,1.179,.035,1.756,.847,whiteShell);
     for(float side:{-1.f,1.f}){
      B(-5.315,side*.585,.956,.034,.433,.53,0x373939);
@@ -154,7 +159,10 @@ void Scene::car(V p,float angle,Col paint,int type){
     }
    }else{
     B(5.036,0,2.623,.04,1.915,.278,0x1b2125);
-    for(int j=0;j<24;j++)if(hash01(j)>.236)B(5.072,-.691+j*.06,2.61,.022,.038,.087,0xee9342);
+    for(int i=0;i<3;i++){
+     V q=P(5.072,-.23+i*.23,2.624);
+     for(float z:{-1.f,1.f})beam(q,q+b*.093+Z*(z*.08),.038,0xee9731);
+    }
     for(int i=0;i<4;i++)B(5.292,0,.707+i*.089,.022,1.41,.032,0x26292b);
     for(float j:{-1.f,1.f}){
      beam(P(5.271,j*.814,1.39),P(5.181,j*.113,1.88),.038,dark);
@@ -187,7 +195,8 @@ void Scene::car(V p,float angle,Col paint,int type){
  if(type==2){
   Col shell=(29u<<24)|(paint&0xffffff);
   Col cloth[]={0x303947,0x84767b,0x5b5975,0x354954,0x893431,0xdbcab4,0x999a97,0x20212b};
-  Col jacket=cloth[seed%8],helmet=(29u<<24)|(seed%3==0?0x232733:seed%3==1?0xd9d9d2:0x475468);
+  Col helmets[]={0x25282c,0xecdfd0,0x525e70,0x872828,0xebe7da,0xd4ac5c,0x2a353f,0xb0ad9f};
+  Col jacket=cloth[int(8*hash01(seed))],helmet=(29u<<24)|helmets[int(8*hash01(seed+7493))];
   auto pod=[&](V center,V size,Col c){
    V old=origin,xx=ex,yy=ey;
    origin=pos(center);ex=xx*a.x+yy*a.y;ey=cross(Z,ex);
@@ -214,8 +223,15 @@ void Scene::car(V p,float angle,Col paint,int type){
   pod(P(-.111,0,1.132),{.196,.238,.386},jacket);
   tube(P(-.101,0,1.215),P(-.037,0,1.524),.124,jacket,9,.097);
   if(seed%3==2)pod(P(-.26,0,1.124),{.121,.215,.271},0x253038);
-  pod(P(-.016,0,1.644),{.178,.163,.192},helmet);
-  pod(P(.057,0,1.594),{.137,.158,.109},Glass|0x232632);
+  float lean=.111f*hash01(seed+931)-.044f;
+  pod(P(-.016+lean,0,1.644),{.157,.153,.184},helmet);
+  if(!far){
+   pod(P(-.024+lean,0,1.564),{.149,.157,.091},0x292626);
+   for(int k:{-1,1})tube(P(.03+lean,k*.144,1.647),P(.03+lean,k*.162,1.647),.032,0x373338,8,-1,true);
+   B(-.796,0,.414,.049,.282,.169,0x77726a);
+   B(-.823,0,.414,.015,.26,.129,0xd7d3c7);
+  }
+  pod(P(.059+lean,0,1.608),{.137,.149,.114},(31u<<24)|0x232632);
   for(float s:{-1.f,1.f}){
    tube(P(-.09,s*.188,1.33),P(.132,s*.281,1.088),.085,jacket,7,.072);
    tube(P(.13,s*.281,1.088),P(.438,s*.29,.966),.074,jacket,7,.051);
@@ -243,7 +259,7 @@ void Scene::car(V p,float angle,Col paint,int type){
  float back=van?-2.475f:suv?-2.213f:-2.343f;
  float hip=van?.969f:suv?.957f:vintage?.915f:.872f;
  float roof=van?1.742f:suv?1.604f:vintage?1.462f:coupe?1.334f:1.421f;
- float rr=van?.381f:suv?.369f:.331f;
+ float rr=van?.354f:suv?.358f:.328f;
  float dx=van?1.516f:suv?1.392f:1.414f;
  float hood=van?1.698f:suv?1.28f:vintage?1.227f:1.282f;
  float trunk=van?back+.044f:suv?back+.143f:coupe?-1.797f:-1.571f;
@@ -318,7 +334,11 @@ void Scene::car(V p,float angle,Col paint,int type){
     V nn=unit(cross(bb-aa,dd-aa))*s;
     n1=unit(nn*1.21+n1);n2=unit(nn*1.21+n2);n3=unit(nn*1.21+n3);n4=unit(nn*1.21+n4);
    }
-   face(aa,bb,cc,dd,c,n1,n2,n3,n4);
+   if(c==window&&!vintage){
+    float x0=i<3?i/3.f:i>=9?(11-i)*.5f:2.f*(i-4)/3.f-1.f;
+    float x1=i<3?(i+1)/3.f:i>=9?(10-i)*.5f:2.f*(i-3)/3.f-1.f;
+    face(aa,bb,cc,dd,c,n1,n2,n3,n4,(x1-x0)*.5f*s,.5f,.5f+x0*.5f*s,(j-6)*.5f);
+   }else face(aa,bb,cc,dd,c,n1,n2,n3,n4);
   }
   for(int i=0;i<11;i++)tri(P(-.11,0,roof+.078),surf(10,i,s),surf(10,i+1,s),enamel);
   // Black wheel wells with painted lips and turned alloy rims.
@@ -350,17 +370,66 @@ void Scene::car(V p,float angle,Col paint,int type){
     if(van||suv)beam(sill(j,.823f),sill(j+1,.823f),.083,trim);
     beam(surf(j,4,s),surf(j+1,4,s),.05,enamel);
    }
-   for(float x:{.85f,-.286f,-1.007f}){
-    V line=P(x,s*(w*1.011f),hip*.755);
-    beam(P(x,s*(w*.975f),hip*.968f),line,.007,trim);
-    beam(line,P(x-.032f,s*w,.307),.008,trim);
+   // Locate trim *on* the curved rings rather than at a constant width,
+   // which buries the handle and most of the shut line at the shoulder.
+   auto skin=[&](float x,int j){
+    for(int i=4;i<7;i++){
+     V l=surf(j,i,s),r=surf(j,i+1,s);
+     float left=dot(l-p,a),right=dot(r-p,a);
+     if(x>right||i==6)return mix(l,r,sat((left-x)/(left-right)))+b*(s*.006f);
+    }
+    return surf(j,7,s);
+   };
+   float split=-.107f,backDoor=van?-1.221f:-1.047f;
+   for(float x:{1.021f,split,backDoor}){
+    V last=skin(clamp(x,-.973f,.919f),2);
+    for(int j=3;j<=6;j++){
+     float t=sat((j-2)/4.f);
+     float k=mix(clamp(x,-.973f,.919f),x,t);
+     V next=skin(k,j);
+     beam(last,next,.012,0x292827);
+     last=next;
+    }
    }
-   beam(P(dx-.475,s*w,.297),P(-dx+.469,s*w,.297),.026,suv?trim:tint(enamel,.782));
-   if(van)beam(P(-.26,s*w,hip*.814),P(back+.329,s*(w*.99),hip*.858),.02,trim);
-   for(float x:{.096f,-.906f})B(x,s*(w+.003f),hip*.833,.195,.038,.033,chrome);
-   V mirror=P(hood-.345,s*(w+.129),hip+.112);
+   V a0=skin(.963,2),b0=skin(-.966,2);
+   beam(a0,b0,.019,0x252522);
+   beam(a0-Z*.055,b0-Z*.055,.024,suv?trim:tint(enamel,.747));
+   for(int j=4;j<7;j++){
+    V a0=surf(4,j,s)+b*(s*.006f),b0=surf(4,j+1,s)+b*(s*.006f);
+    beam(a0,b0,.012,tint(enamel,1.147));
+   }
+   for(float x:{split+.15f,van?-.36f:backDoor+.168f}){
+    V base=mix(skin(x,4),skin(x,5),.742f)+b*(s*.011f);
+    obox(base,a*.21,b*.021,Z*.061,tint(enamel,.404));
+    obox(base+b*(s*.021f),a*.173,b*.039,Z*.033,suv?enamel:chrome);
+    obox(base+b*(s*.042f)+a*.069,a*.01,b*.004,Z*.029,trim);
+   }
+   if(van)beam(skin(-.26,5),skin(back+.329,5),.032,trim);
+   if(len(pos(p)-camera(0).p)<45){
+    // Front and rear screen gaskets, wipers and a thin hood joint.
+    for(int j=0;j<3;j++){
+     V u=a*.014+Z*.016;
+     V l=surf(6,j,s)+u,r=surf(6,j+1,s)+u;
+     beam(l,r,.021,trim);
+     V lower=surf(5,j,s)+u,other=surf(5,j+1,s)+u;
+     beam(lower,other,.011,0x454444);
+     beam(surf(6,11-j,s)-a*.021+Z*.012,surf(6,10-j,s)-a*.021+Z*.012,.018,trim);
+    }
+    V left=mix(surf(6,0,s),surf(7,0,s),.141)+Z*.021;
+    V right=mix(surf(6,2,s),surf(7,2,s),.203)+Z*.028;
+    beam(left,right,.015,0x232326);
+    beam(surf(6,2,s)+Z*.031,mix(left,right,.621f),.018,0x242324);
+    for(int k=0;k<5;k++){
+     V q=surf(6,0,s)+Z*.014;
+     V t=mix(q,surf(6,1,s)+Z*.014,k/5.f);
+     beam(t,t-a*.067,.012,trim);
+    }
+   }
+   V mirror=P(hood-.345,s*(w+.149),hip+.112);
    beam(P(hood-.268,s*w,hip),mirror,.058,trim);
-   ball(mirror,{.101,.13,.068},enamel,9,5);
+   ball(mirror,{.103,.142,.076},trim,11,5);
+   obox(mirror+Z*.033,a*.148,b*.266,Z*.024,enamel);
+   obox(mirror+a*.091+Z*.006,a*.009,b*.177,Z*.013,white);
    ball(mirror-a*.068,{.034,.103,.046},window,8,4);
    if(suv||van)beam(P(brow-.046,s*w*.69,roof+.026),P(rear+.081,s*w*.69,roof+.026),.037,chrome);
   }
@@ -424,8 +493,12 @@ void Scene::car(V p,float angle,Col paint,int type){
   tube(P(f+.029,0,high-.058),P(f+.053,0,high-.058),.061,chrome,9,-1,true);
   tube(P(f+.055,0,high-.058),P(f+.056,0,high-.058),.042,trim,9,-1,true);
  }
- B(f+.059,0,.396,.034,.431,.145,0xbbb8b2);
- B(back-.009,0,.52,.054,.449,.147,0xa9a8a1);
+ for(float n:{-1.f,1.f}){
+  float x=n>0?f+.075f:back-.026f,z=n>0?.349f:.523f;
+  B(x,0,z,.052,.476,.184,0x242529);
+  rect(P(x+n*.028f,0,z),b*.448,Z*.166,(57u<<24)|0xe4e2da);
+  if(detail)for(float sign:{-1.f,1.f})B(x+n*.032f,.182*sign,z+.054,.008,.013,.013,trim);
+ }
  B(back+.021,0,.721,.063,1.135,.029,chrome);
  if(taxi){
   B(-.19,0,roof+.081,.257,.623,.082,trim);
@@ -435,7 +508,69 @@ void Scene::car(V p,float angle,Col paint,int type){
 }
 // Fixed branch-tip sprays instead of camera-facing billboards. Randomness
 // comes only from the trunk id and branch number, never the frame number.
+// A terminal shoot ramifies twice. The four facets of a leaf have a raised
+// central fold, a paler tip and two normals. The branch and the individual
+// blades are real geometry in the depth, reflection and sun passes.
+static void twigs(Scene& m,V p,V outward,float w,float h,Col color,Rng g,int density){
+ constexpr Col stem=Bark|0x594230;
+ bool dry=m.site==1&&m.year<2011.6;
+ int stems=clamp((density+1)/2,2,6);
+ float yaw=g(0,tau);
+ for(int j=0;j<stems;j++){
+  V axis=dir(yaw+2.39996f*j);
+  V end=p+axis*w*g(.624,1.174)+Z*(h*g(-.718,1.02))+outward*w*.162;
+  V joint=mix(p,end,g(.35,.72))+Z*(h*g(-.26,.21));
+  m.tube(p,joint,.0083,stem,3,.0054);
+  m.tube(joint,end,.0058,stem,3,.0026);
+  for(int k=0;k<3;k++){
+   V a=mix(joint,end,.289f*k);
+   V d=dir(yaw+2.39996f*j+(k-1)*1.33f);
+   V b=k==1?end:a+d*g(.175,.361)+Z*g(-.11,.251);
+   m.tube(a,b,.0037,stem,3,.0013);
+   int blades=dry?9:8;
+   if(k==1)b+=d*.094;
+   for(int l=0;l<blades;l++){
+    V start=mix(a,b,(l+.25f)/blades);
+    float angle=yaw+2.39996f*j+(k-1)*1.33f+(l%2?-1:1)*g(.53,1.52);
+    V f=dir(angle),s=cross(Z,f);
+    float length=g(.083,.163)*(dry?1.01f:1.f);
+    V side=unit(s+Z*g(-.87,.86))*(length*g(.186,.325));
+    V reach=unit(f+Z*g(-.845,.65))*length;
+    V spine=start+reach*g(.323,.521)+Z*(length*.106);
+    V tip=start+reach-Z*(length*g(.02,.19));
+    V lobe=spine-Z*(length*g(.048,.134));
+    V left=lobe-side,right=lobe+side;
+    float shade=g(.76,1.315)*(.74f+.315f*(l+1)/blades);
+    Col c=tint((55u<<24)|(color&0xffffff),shade);
+    V n0=unit(cross(spine-start,left-start));
+    V n1=unit(cross(right-start,spine-start));
+    // Signed UV across midrib; smooth normals bend towards the free end.
+    auto half=[&](V wing,V normal,float x){
+     auto v=[&](V pt,V n,float u,float v){return Vert{m.pos(pt),c,m.rot(n),u,v};};
+     Vert A=v(start,normal,0,0),B=v(wing,normal,x,.48),C=v(spine,unit(n0+n1),0,.487);
+     Vert D=v(tip,unit(normal+f*.314),0,1);
+     m.v.quad(B,D,C,A);
+    };
+    half(left,n0,-1);half(right,n1,1);
+   }
+  }
+ }
+}
+static float crownDistance(int site,V p){
+ // Fixed work zones. These do not switch LOD as the moving camera turns.
+ if(site==2)return min(len(p-V{76,56,4}),len(p-V{30,-119,4}));
+ if(site==1)return min(len(p-V{-99.5,-112.4,5.3}),len(p-V{-51,-139,4}));
+ return 1000;
+}
 void Scene::spray(V end,V outward,float width,float height,Col leaf,Rng&r,int count){
+ float distance=crownDistance(site,pos(end));
+ if(distance<12.6f&&width>.244f&&end.z>1.51f){
+  twigs(*this,end,outward,width,height,leaf,r,count);
+  r.i+=1+12*count;
+  return;
+ }
+ if(distance<20.5f&&width>.35f&&end.z>2.f&&site==1)
+  twigs(*this,end,outward,width,height,leaf,r,3);
  float a=r(0,tau);
  for(int i=0;i<count;i++){
   V d=dir(a+2.399963f*i);
@@ -453,14 +588,16 @@ void Scene::spray(V end,V outward,float width,float height,Col leaf,Rng&r,int co
 void Scene::tree(V p,float h,int id){
  if(h<.05)return;
  Rng r{uint32_t(id)*3571u+798u};
- float range=len(pos(p)-camera(0).p);
+ const V survey=site==0?V{-21.2,31,3}:site==1?V{-101.9,-115.2,2.6}:V{29.2,-123,2.63};
+ float range=min(len(pos(p)-survey),crownDistance(site,pos(p)));
  bool near=range<65,mid=range<130;
  bool bush=h<3;
  bool row=site==2&&id>=3301&&id<3320;
  bool tall=site==2&&((id==3301&&year<2021.03)||id==4301||id==4302||id==3303);
+ bool spreading=site==2&&(id==4301||id==4302);
  bool pruned=site==2&&year>2020.81&&(row||(id>=3910&&id<4130));
  bool autumn=site==1&&year>2014.86&&year<2015.23&&id%3!=2;
- int species=tall?2:pruned?3:row?0:int(r(0,3.98f));
+ int species=spreading?0:tall?2:pruned?3:row?0:int(r(0,3.98f));
  float radius=h*r(.838,1.165)*(species==0?.467f:species==1?.339f:species==2?.209f:.358f);
  float fork=species==0?.32f:species==1?.431f:species==2?.29f:.38f;
  if(bush){fork=.15f;radius=.464f*h;}
@@ -519,9 +656,9 @@ void Scene::tree(V p,float h,int id){
     tube(e,l,h*.00173,trunk,3,h*.00078);
    }
    float f=near?.707f:.896f;
-   if(!pruned&&!autumn&&!bush&&j<2)
+   if(!pruned&&!autumn&&!bush&&j<2&&range>15)
     ball(l,{width*.347f,width*.33f,ht*.335f},(tint(c,.924)&0xffffff)|Leaf,5,3,.812,r.i);
-   spray(l,unit(l-end+u*.16f+Z*.15),width*f,ht*f,c,r,pruned?4:near?10:7);
+   spray(l,unit(l-end+u*.16f+Z*.15),width*f,ht*f,c,r,pruned?4:near?9:7);
   }
  }
 }
@@ -624,7 +761,7 @@ void Scene::person(V p,float angle,int seed,bool work){
  Rng r{uint32_t(seed)*2341};float scale=r(.902f,1.053f);
  V u=dir(angle)*scale,v=cross(Z,u),z=Z*scale;
  auto f=[&](float x,float y,float h){return p+u*x+v*y+z*h;};
- constexpr Col jacket[]={0x363f50,0x5a6677,0x4c362c,0xdfd7c3,0xb77f6f,0xd7d9dd,0x3a3436,0x865345,0xb1a493};
+ constexpr Col jacket[]={0x185772,0x55779d,0x902b38,0xfff4df,0xdd927c,0xeaebef,0x262533,0x416360,0xe3aa4d};
  Col shirt=work?0xe17b23:jacket[seed%9],trousers=seed%4?0x232932:0x415269,skin=0xad8264;
  if(year<1962){
   shirt=(seed%4)?0xc2b39a:0x504237;
@@ -640,8 +777,18 @@ void Scene::person(V p,float angle,int seed,bool work){
  bool bag=year>=1975&&!work&&seed%3==0;
  bool phone=!work&&year>2004&&seed%7==2;
  bool close=len(pos(p)-camera(0).p)<60;
+ bool streetwear=year>1975&&!work;
+ bool umbrella=streetwear&&seed%11==1;
+ bool tote=streetwear&&!bag&&seed%4==1;
+ bool skirt=streetwear&&seed%6==2;
+ bool shorts=streetwear&&seed%5==0&&!skirt;
+ bool gesture=streetwear&&seed%8==4;
+ bool cap=streetwear&&seed%5==2;
+ if(umbrella)phone=false;
+ if(gesture)bag=false;
+ if(shorts||skirt)trousers=seed%2?0x3b4f6a:0x66615d;
  Col hair=seed%7==0?0x61554a:seed%3?0x262123:0x3b302b;
- float stride=seed%4==0?.034f:r(.103,.262);
+ float stride=seed%4==0||phone?.034f:r(.103,skirt?.145:.235);
  float build=r(.868,1.07);
  float lean=stride*.24f;
  float hipZ=.873f-.33f*stride*stride;
@@ -663,13 +810,27 @@ void Scene::person(V p,float angle,int seed,bool work){
  course(lean,1.279,.149,.194,lean,1.378,.111,.20,shirt);
  course(lean,1.378,.111,.20,lean+.008,1.441,.087,.098,tint(shirt,.937));
  course(lean+.008,1.441,.087,.098,lean+.011,1.456,.071,.077,tint(shirt,.712));
+ if(skirt){
+  course(.013,.52,.197,.234,0,.914,.134,.177,trousers);
+  course(.013,.51,.197,.234,.013,.543,.199,.235,tint(trousers,.79));
+ }
+ if(streetwear&&seed%7==0){
+  course(.0,.711,.174,.218,.012,1.01,.124,.174,coat);
+  course(.0,.72,.175,.22,.005,.764,.174,.217,tint(coat,.737));
+ }
+ if(streetwear&&seed%4==3){
+  for(int k=0;k<5;k++)course(.014+((lean-.014)*.171*k),1.051+.047*k,.13+.005*k,.179+.005*k,
+    .015+((lean-.014)*.171*k),1.068+.047*k,.132+.005*k,.179+.005*k,tint(shirt,.776));
+ }
  for(float sign:{1.f,-1.f}){
   V hip=f(0,sign*.084,hipZ),knee=f(stride*.48*sign+.032,sign*.085,.462);
   V ankle=f(stride*sign,sign*.097,.106);
-  tube(hip,knee,.096*build,trousers,7,.072*build);
+  Col leg=shorts||skirt?skin:trousers;
+  tube(hip,knee,.096*build,leg,7,.072*build);
+  if(shorts)tube(hip,mix(hip,knee,.847),.106*build,trousers,7,.094*build,true);
   V shin=mix(knee,ankle,.377);
-  tube(knee+z*.016,shin,.068*build,trousers,7,.077*build);
-  tube(shin,ankle-z*.016,.075*build,trousers,7,.056*build,true);
+  tube(knee+z*.016,shin,.068*build,leg,7,.077*build);
+  tube(shin,ankle-z*.016,.075*build,leg,7,.056*build,true);
   V heel=ankle-u*.051-z*.044,toe=ankle+u*.173-z*.061;
   tube(heel,toe,.068,seed%3?0x231e19:0xb6b4a7,8,.043,true);
   obox(ankle+u*.059-z*.093,u*.24,v*.116,z*.024,seed%4?0x201f1d:0xbdc0b7);
@@ -678,6 +839,32 @@ void Scene::person(V p,float angle,int seed,bool work){
   V hand=f(-stride*.81*sign+.111,sign*.198*build,.829);
   if(phone&&sign==1){elbow=f(.117,.216,1.081);hand=f(.32,.056,1.21);}
   if(bag&&sign<0)hand=f(.163,-.128,1.222);
+  if(gesture&&sign<0){elbow=f(.198,-.248,1.217);hand=f(.457,-.281,1.332);}
+  if(tote&&sign<0){
+   hand=f(.076,-.266,.823);
+   for(int k:{-1,1})tube(hand,hand-z*.149+u*(.076*k),.008,0x614633,4);
+   obox(hand-z*.325,u*.347,v*.131,z*.365,seed%3?0xc9bb9a:0xa2673e);
+   obox(hand-z*.467,u*.35,v*.137,z*.082,seed%3?0x6e5648:0x6e3734);
+  }
+  if(umbrella&&sign==1){
+   elbow=f(.069,.262,1.062);hand=f(.223,.158,1.201);
+   V peak=f(.101,.095,2.064);
+   tube(hand+(hand-peak)*.095,peak+z*.044,.012,0x373739,5);
+   constexpr Col panel[]={0x335679,0x9e3742,0xe9be74,0xf1d8c6,0x3a343d,0x634d77};
+   for(int i=0;i<8;i++){
+    V a=dir(angle+i*pi/4)*scale,b=dir(angle+(i+1)*pi/4)*scale;
+    Col color=tint(panel[seed%6],i%2?.948:1);
+    V tip=peak+a*.612-z*.289;
+    V mid=peak+(a+b)*.294-z*.247;
+    for(int half:{0,1}){
+     V e=half?mid:tip,g=half?peak+b*.612-z*.289:mid;
+     V e1=mix(peak,e,.589)+z*.099,g1=mix(peak,g,.589)+z*.099;
+     tri(peak,e1,g1,color);quad(e1,e,g,g1,color);
+     if(close)tube(e,g,.008,tint(color,.655),4);
+    }
+    if(close)tube(peak,mix(peak,tip,.589)+z*.099,.007,tint(color,.77),4);
+   }
+  }
   ball(shoulder,{.083,.087,.087},shirt,7,4);
   tube(shoulder,elbow,.081*build,shirt,7,.061*build);
   bool shortSleeve=!work&&!formal&&seed%3!=1;
@@ -696,6 +883,15 @@ void Scene::person(V p,float angle,int seed,bool work){
  V head=f(lean+.048,0,1.584);
  ball(head,{.103f*scale,.092f*scale,.132f*scale},skin,10,6);
  ball(head-u*.022+z*.038,{.116f*scale,.104f*scale,.115f*scale},work?0xe5c351:hair,10,6);
+ if(cap){
+  Col fabric=seed%2?0x344266:0xc19973;
+  ball(head+z*.093,{.121,.113,.076},fabric,9,4);
+  obox(head+u*.112+z*.076,u*.155,v*.19,z*.014,fabric);
+ }
+ if(streetwear&&seed%4==1){
+  ball(head-u*.092,{.082,.093,.112},hair,7,5);
+  tube(head-u*.133,head-u*.202-z*.192,.041,hair,6,.053,true);
+ }
  if(!work&&seed%4==0)ball(head-u*.086-z*.038,{.087,.109,.151},hair,7,5);
  if(work){
   tube(head+z*.018,head+z*.051,.154,0xf5cf6c,10,.137,true);

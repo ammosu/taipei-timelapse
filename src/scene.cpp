@@ -3,12 +3,13 @@ void Scene::build(bool useCache){
  caching=useCache;draws.clear();cursor=0;reused=0;
  v.clear();if(!v.capacity())v.reserve(caching?760000:3160000);local();
  shadowRange=site==0?87:(site==1?235:176);
- rect({0,0,-.08},X*3500,Y*3500,site==0&&year<1959.6?Dirt|0xb19c7e:pave);
+ rect({0,0,-.08},X*3500,Y*3500,site==0&&year<1959.6?(58u<<24)|0x9b8264:Paving|0x9d9b91);
  int contextKey=site==1?period({2011.5}):0;
  if(!site){
   bool evolving=year>1905.6&&year<=1987;
   contextKey=evolving?-1:period({1985,2011,2013,2015.14,2016.08,2016.19,2016.5,2017,2017.41});
  }
+ if(site||year>=1945)retain(9,site?0:min(396,int(year)/5),[&]{district();});
  retain(0,contextKey,[&]{context();});
  if(site==0){
   if(year>=2015.15)northTower();
@@ -25,13 +26,13 @@ void Scene::build(bool useCache){
   return x;
  };
  if(site==0){
-  cloud=weather({{1895,.33},{1934,.46},{1942,.28},{1976,.34},{2009.7,.61},{2012.37,.46},
+  cloud=weather({{1895,.33},{1934,.46},{1942,.28},{1976,.34},{2009.7,.61},{2012.37,.809},
     {2014.29,.95},{2015.91,.75},{2016.1,.19},{2016.55,.245},{2018.95,.17},{2022.2,.28},{2025.2,.386}});
   sun={.57f,-.76f,1.17f};
  }else if(site==1){
-  cloud=weather({{2009.87,.47},{2012.7,.849},{2014.28,.818},{2015.04,.954},{2015.95,.731},{2017.45,.742},{2018.7,.314},{2020.706,.305},{2022.79,.029},{2023.92,.185}});
+  cloud=weather({{2009.87,.47},{2012.7,.849},{2014.28,.77},{2015.04,.954},{2015.95,.731},{2017.45,.742},{2018.7,.314},{2020.706,.305},{2022.79,.029},{2023.92,.185}});
  }else{
-  cloud=weather({{2009.28,.87},{2012.03,.73},{2014.65,.242},{2015.20,.951},{2016.45,.907},{2018.87,.64},{2019.62,.067},{2022.04,.179}});
+  cloud=weather({{2009.28,.87},{2012.03,.73},{2014.65,.242},{2015.20,.951},{2016.45,.907},{2018.87,.64},{2019.62,.092},{2022.04,.179}});
  }
  float shift=.172f*sinf((year-2014.26)*.414);
  sun.x+=shift;sun.z+=.151f*cosf((year-2014.37)*.517);
@@ -39,7 +40,7 @@ void Scene::build(bool useCache){
 }
 Camera Scene::camera(int mode,float phase)const{
  if(site==0){
-  if(mode==1){float a=(phase<0?132:109+phase*58)*rad;return aim(dir(a)*52+Z*31,{1,2,4},44);}
+  if(mode==1){float a=(phase<0?132:109+phase*49)*rad;return aim(dir(a)*52+Z*31,{1,2,4},44);}
   if(mode==2){
    if(year<1975.99||year>2016.16)return aim({13.28,46.14,year<1950?2.28f:3.46f},{1.35,1,6.02},24.8);
    return aim({6.78,29.9,1.72},{1.35,1,6.06},42);
@@ -50,8 +51,12 @@ Camera Scene::camera(int mode,float phase)const{
  }
  if(site==1){
   if(mode==1){
-   float a=(phase<0?-62.f:-78.f+phase*47)*rad;
-   return aim(V{15,-4}+dir(a)*416+Z*210,{41,2,27},33);
+   if(phase<0)return aim(V{15,-4}+dir(-62*rad)*416+Z*210,{41,2,27},33);
+   // The SE tower is 151 m high. Fly south of the site, closing the
+   // radius as the camera turns rather than crossing its roof.
+   float a=(-91+33*phase)*rad;
+   return aim(V{15,-4}+dir(a)*(412-40*phase)+Z*(208+24*phase),
+              {34,2,27},33);
   }
   if(mode==2)return aim({-51,-139.2,1.74},{24,-15,34},62);
   // Successive panoramas switch lanes. The two nearest kerb trees are our control points.

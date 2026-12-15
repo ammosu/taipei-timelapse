@@ -25,9 +25,9 @@ vec3 indirect(vec3 p,float z,vec2 px,vec3 col){
   if(i%3==0)bounce+=min(vec3(.82),textureLod(scene,uv+offset,0.).rgb)*occ;
   angle+=2.399963;
  }
- float ao=exp(-.197*sum);
+ float ao=exp(-.252*sum);
  float weight=1.-smoothstep(67.,340.,z);
- return col*mix(1.,.081+.919*ao,weight)+col*bounce*.065*weight;
+ return col*mix(1.,.081+.919*ao,weight)+col*bounce*.056*weight;
 }
 // Subpixel coverage for fine geometry. The resolve follows the local edge
 // tangent, giving narrow bars and leaf silhouettes an intermediate coverage
@@ -62,17 +62,21 @@ void main(){
   if(z<340.)col=indirect(d*z,z,px,col);
  }
  vec2 s=uv*2.-1.;
- col*=(1.085-.082*dot(s,s))*(1.062-.201*v.cloud);
+ float air=aerial(),photo=(1.-air);
+ float warm=jiantanSun()*photo;
+ float stop=(.092+.302*warm+.052*gateCloud())*photo;
+ float meter=z>4000.?.021+.19*warm-.288*mallSun():stop;
+ col*=(1.09-.073*dot(s,s))*(1.063-.179*v.cloud)*exp2(meter);
  // Veiling glare from very bright material near the sun.
  float facing=max(0.,dot(normalize(d),v.light));
  col+=vec3(1.,.94,.856)*pow(facing,41.)*.041*(1.-v.cloud);
- col*=mix(vec3(1.009,1.,.99),vec3(1.044,1.005,.966),v.cloud);
+ col*=mix(vec3(1.009,1.,1.007),vec3(1.015,1.003,.995),v.cloud);
  vec3 x=max(vec3(.0),col);
  vec3 film=(x*(2.13*x+.17))/(x*(2.03*x+1.151)+.148);
  x=pow(max(film,vec3(0)),vec3(.476));
  float y=dot(x,vec3(.2126,.7152,.0722));
- x=mix(vec3(y),x,.918);
- x=clamp(x*1.075-.044,0.,1.);
+ x=mix(vec3(y),x,1.096+.035*air+.057*warm);
+ x=clamp((x-.45)*(1.133+.028*air)+.446,0.,1.);
  x+=.009*(hash(gl_FragCoord.xy+5.)-.5);
  frag=vec4(x,1);
 }
