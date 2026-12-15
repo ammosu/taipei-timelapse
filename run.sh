@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 n="${1:-1}"
-codex=~/.codex/packages/app-server-daemon/releases/0.177.4-x86_64-unknown-linux-musl/bin/codex
+codex="${CODEX:-$(command -v codex)}"  # 當時用的是 codex 0.177.4
 mkdir -p logs out/progress out/compare out/final
 date -Is > STARTED_AT
 systemd-run --user --collect --unit="tptime-r$n" -p MemoryMax=16G -p RuntimeMaxSec=65min \
