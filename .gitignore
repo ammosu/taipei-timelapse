@@ -5,3 +5,4 @@ build/
 STARTED_AT
 build-r1/
 build-r2/
+logs_r*.md
