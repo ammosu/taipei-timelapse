@@ -187,12 +187,14 @@ void interactive(int w,int h,int limit,bool test=false){
  Renderer renderer(w,h);Caption cap;Controls ui(cap,w,h);Scene s;s.year=2022.2;
  Control hover=NoControl,held=NoControl;bool panel=!test,controls=true;
  Cursor hand=XCreateFontCursor(d,XC_hand2);
- int mode=0,mx=0,my=0;bool quit=false,play=false,drag=false,scrub=false,freeCam=false,dirty=true,redraw=true;
+ // Beimen opens from the air, where one fixed view works for every year.
+ auto home=[](int site){return site==0?1:0;};
+ int mode=home(s.site),mx=0,my=0;bool quit=false,play=false,drag=false,scrub=false,freeCam=false,dirty=true,redraw=true;
  double t=timeline(s.site,s.year,true);Camera cam=s.camera(mode);auto start=Clock::now(),last=start;
  bool down[65536]{};
  auto setTime=[&](double u){t=clamp(u,0.,1.);s.year=timeline(s.site,t);dirty=true;if(!freeCam)cam=s.camera(mode);};
  auto slider=[&](int x){float m=1.55*max(11,min(w/52,h/39));setTime((x-m)/(w-2*m));};
- auto pick=[&](int site){s.site=site;mode=0;freeCam=false;setTime(.945);};
+ auto pick=[&](int site){s.site=site;mode=home(site);freeCam=false;setTime(.945);};
  auto view=[&](int i){mode=i;cam=s.camera(mode);freeCam=false;redraw=true;};
  auto toggle=[&]{if(t>=1)setTime(0);play=!play;redraw=true;};
  auto jump=[&](double u){play=false;setTime(u);};
@@ -313,8 +315,8 @@ void interactive(int w,int h,int limit,bool test=false){
   if(test){
    bool ok=false;
    switch(tick){
-    case 0:case 1:case 2:ok=s.site==(tick+1)%3&&!freeCam&&mode==0;break;
-    case 3:case 4:case 5:ok=mode==(tick-2)%3&&len(cam.p-s.camera(mode).p)<.001;break;
+    case 0:case 1:case 2:ok=s.site==(tick+1)%3&&!freeCam&&mode==home(s.site);break;
+    case 3:case 4:case 5:ok=mode==(tick-1)%3&&len(cam.p-s.camera(mode).p)<.001;break;
     case 6:case 8:ok=t<1e-7;break;
     case 7:ok=t>.0005;break;
     case 9:ok=play&&t>prevTime;break;
