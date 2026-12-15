@@ -75,7 +75,7 @@ struct Caption{
 enum Control{NoControl=-1,SiteA,SiteB,SiteC,ViewA,ViewB,ViewC,Help,Home,Back,Play,Forward,End};
 struct Button{Control id;int x,y,w,h;bool hit(int a,int b)const{return a>=x&&a<x+w&&b>=y&&b<y+h;}};
 struct Controls{
- Caption& cap;vector<Button> buttons;int w,h,u,m,size;
+ Caption& cap;vector<Button> buttons;Button box{};int w,h,u,m,size;
  const array<wstring,3> sites={L"北門",L"大巨蛋",L"北藝中心"},views={L"街景",L"空拍",L"地面"};
  Controls(Caption& c,int W,int H):cap(c),w(W),h(H){
   u=max(11,min(w/52,h/39));m=u*1.55;size=max(8,int(u*.74));
@@ -124,6 +124,7 @@ struct Controls{
    }
   }
  }
+ bool inGuide(int x,int y)const{return box.hit(x,y);}
  void guide(Frame f){
   cap.im=f;
   const vector<pair<wstring,wstring>> rows={
@@ -131,7 +132,7 @@ struct Controls{
    {L"C",L"切換街景／空拍／地面"},{L"滑鼠拖曳",L"轉動視角"},{L"W A S D",L"前後左右移動"},
    {L"E　Q",L"上升／下降"},{L"Shift",L"加速"},{L"Home　End",L"回到開頭／結尾"},
    {L"Tab",L"隱藏／顯示按鈕"},{L"H",L"開關這個說明"},{L"Esc",L"離開"}};
-  int step=u*1.62,pw=u*21,ph=step*rows.size()+u*4.6,x=(w-pw)/2,y=max(0,(h-ph)/2);
+  int step=u*1.62,pw=u*21,ph=step*rows.size()+u*4.6,x=(w-pw)/2,y=max(0,(h-ph)/2);box={Help,x,y,pw,ph};
   cap.rectangle(x,y,pw,ph,0x0c1921,232);cap.rectangle(x,y,pw,max(2,u/8),0xe7b36a,255);
   cap.label(L"操作方式",x+u*1.5,y+u*2.05,u,0xffffff);
   int yy=y+u*3.9;for(auto& [k,v]:rows){cap.label(k,x+u*1.5,yy,size,0xffcf8f);cap.label(v,x+u*8.2,yy,size,0xffffff);yy+=step;}
@@ -253,9 +254,10 @@ void interactive(int w,int h,int limit,bool test=false){
    case 27:click(Help);break;
    case 28:click(SiteC);break;
    case 29:tap(XK_Tab);break;
-   case 30:click(SiteC);break;
+   case 30:click(SiteB);break;
    case 31:case 32:tap(XK_h);break;
-   case 33:tap(XK_Escape);break;
+   case 33:mouse(ButtonRelease,-40,h-9);mouse(MotionNotify,-40,h-9);mouse(MotionNotify,90,h-9);mouse(ButtonPress,w/2,h-9);break;
+   case 34:tap(XK_Escape);break;
    default:throw runtime_error("input test did not exit");
   }
  };
@@ -272,8 +274,9 @@ void interactive(int w,int h,int limit,bool test=false){
    if(e.type==FocusOut){memset(down,0,sizeof down);drag=scrub=false;held=NoControl;}
    if(e.type==ButtonPress&&e.xbutton.button<4){
     mx=e.xbutton.x;my=e.xbutton.y;
-    // The guide takes the first click. Controls sit above the drag area.
-    if(panel){panel=false;redraw=true;continue;}
+    // Any click closes the guide. Outside its box the click also acts, so the
+    // timeline and buttons respond at once.
+    if(panel){panel=false;redraw=true;if(ui.inGuide(mx,my))continue;}
     if(auto id=controls?ui.at(mx,my):NoControl;id!=NoControl){press(id);continue;}
     drag=my<h-70;scrub=!drag;
     if(scrub){play=false;slider(mx);}
@@ -337,12 +340,13 @@ void interactive(int w,int h,int limit,bool test=false){
     case 25:ok=held==NoControl&&t==prevTime&&!drag;break;
     case 26:ok=t==1;break;
     case 27:ok=panel;break;
-    case 28:ok=!panel&&s.site==1;break;
+    case 28:ok=!panel&&s.site==2;break;
     case 29:ok=!controls;break;
-    case 30:ok=s.site==1;break;
+    case 30:ok=s.site==2;break;
     case 31:ok=panel;break;
     case 32:ok=!panel&&!quit;break;
-    case 33:ok=quit;break;
+    case 33:ok=t==0&&!scrub;break;
+    case 34:ok=quit;break;
    }
    if(!ok)throw runtime_error("Xlib input check failed at "+to_string(tick));
    tick++;
@@ -360,8 +364,8 @@ void interactive(int w,int h,int limit,bool test=false){
   if(chrono::duration<float>(Clock::now()-now).count()<.012f)this_thread::sleep_until(now+chrono::milliseconds(14));
  }
  if(test){
-  if(tick!=34)throw runtime_error("input test ran out of time");
-  puts("34/34 Xlib event checks passed on an unmapped window");
+  if(tick!=35)throw runtime_error("input test ran out of time");
+  puts("35/35 Xlib event checks passed on an unmapped window");
  }
  fprintf(stderr,"%d frames\n",frames);XFreeCursor(d,hand);XDestroyImage(im);XDestroyWindow(d,win);XCloseDisplay(d);
 }
